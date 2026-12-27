@@ -161,9 +161,29 @@ impl Client {
         profile_id: &str,
         expected_revision: i64,
     ) -> Result<Profile, ClientError> {
+        self.open(profile_id, expected_revision, "", "doubao").await
+    }
+
+    pub async fn open(
+        &self,
+        profile_id: &str,
+        expected_revision: i64,
+        session_id: &str,
+        site: &str,
+    ) -> Result<Profile, ClientError> {
+        if !session_id.is_empty() {
+            let request = self.request(wire::OpenSiteRequest {
+                profile_id: profile_id.to_owned().into(),
+                expected_revision,
+                session_id: session_id.to_owned().into(),
+                site_key: site.to_owned().into(),
+            });
+            return decode_profile(call(self.rpc.open_site(request)).await?);
+        }
         let request = self.request(wire::StartRequest {
             profile_id: profile_id.to_owned().into(),
             expected_revision,
+            site_key: site.to_owned().into(),
         });
         decode_profile(call(self.rpc.start(request)).await?)
     }

@@ -22,7 +22,7 @@
 | `desktop/biz/dal/repo/browser_profile` | 执行参数化 SQL、事务、条件更新与约束错误分类。SQLite 驱动只允许在持久化层使用 |
 | `desktop/biz/workflow/browser_lifecycle` | 协调目录占用、节点验证、启动、停止和恢复。外部操作由入口注入，工作流不依赖具体客户端 |
 
-新增 crate 继承工作区配置。当前 [依赖矩阵](../../../harness/src/layers.rs) 未允许 SQLite 驱动。引入驱动时同步增加精确到持久化层的允许规则和反例。保留业务层禁止访问 Iced、Volo、SQL 和生成模型的规则。阻塞式数据库和进程操作不得占用 UI 线程。
+新增 crate 继承工作区配置。[依赖矩阵](../../../harness/src/layers.rs) 将 SQLite 驱动限定在持久化层，工作流只用 UUID 生成运行和候选引用。保留业务层禁止访问 Iced、Volo、SQL 和生成模型的规则。阻塞式数据库和进程操作不得占用 UI 线程。
 
 ## 运行配置与权限
 
@@ -56,10 +56,17 @@
 | List | 空 | 返回 profiles，仅非退役项，按名称、ID 升序，空库返回空集合 |
 | Update | profile_id、expected_revision、display_name、proxy | stopped 时整体替换两个可编辑属性。出口变化前确认无未决操作。拒绝覆盖较新版本 |
 | Delete | profile_id、expected_revision | 检查 stopped、无有效账号绑定、无待查操作，写 retired。不可重新启用或分配原目录 |
-| Start | profile_id、expected_revision | 从 stopped 预留新运行并返回 starting |
+| Start | profile_id、expected_revision、site_key | 从 stopped 预留新运行并返回 starting。新增的可选字段 3 为空时默认打开豆包 |
+| OpenSite | profile_id、expected_revision、session_id、site_key | 只能由本次 running 的管理实例调用，切到已有站点页或在原进程新开标签。成功返回当前配置，不更新版本 |
 | Stop | profile_id、expected_revision、session_id | 只停止指定的未结束运行，返回 stopping |
 
 格式错误返回 INVALID_ARGUMENT，配置不存在返回 NOT_FOUND，旧版本返回 ABORTED，阶段、运行身份、节点或依赖不满足返回 FAILED_PRECONDITION。忙锁或适配器暂时不可用返回 UNAVAILABLE。UI 保留冲突编辑内容，提供重新读取。提交超时以原 ID 查状态，不自动换 ID、升级版本或重发启动。未实现的启停 RPC 返回 UNIMPLEMENTED。
+
+## 受管窗口和站点入口
+
+2026-12-27 采用独立可见的系统 Chrome。让用户在标准窗口中完成登录，复用 Chrome 自身的资料、渲染与更新机制。网页嵌入 Iced 需要另一套跨进程焦点、弹窗和输入法处理。Linux 使用继承的管道传递 Chrome DevTools 消息，避免监听调试端口。只允许 doubao、muse 两个站点键。来路不明的 URL、脚本、进程号不能进入协议。登录和站点操作的授权独立判定。
+
+进程内互斥之外，以 profiles 下每个受管目录的私有标记文件加独占锁。T1 之前先声明占用，事务之外用本机 Mihomo 控制器核对 CONNECT 源端口、入口、目标和出口节点。启动时只传固定的 HTTP 代理或显式直连。控制器不可核实、目录不可信或程序不可用时结束本次尝试。该检测只能确认启动时的映射，不能保证外部运行时重载后的链路。控制器配置见[启动手册](../../../README.md#数据目录与默认出口)。
 
 ## 进程启停与恢复
 

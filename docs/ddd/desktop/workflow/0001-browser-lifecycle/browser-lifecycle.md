@@ -15,7 +15,7 @@ domains: [browser-profile]
 
 | 项目 | 内容 |
 |---|---|
-| 触发 | 用户执行 Start、Stop，或桌面进程启动时恢复未释放的占用 |
+| 触发 | 用户执行 Start、OpenSite、Stop，或桌面进程启动时恢复未释放的占用 |
 | 前置条件 | 本地用户已通过管理端校验，目录属于其受管根，管理请求携带配置 ID 和版本 |
 | 成功结果 | 开始运行时保存 running，停止时确认旧进程退出并回到 stopped |
 | 失败结果 | 确定未启动可释放。是否占用不明时保留原运行 ID 并停止派发 |
@@ -29,7 +29,7 @@ sequenceDiagram
     participant P as 配置仓储
     participant M as 节点目录与监听
     participant C as 操作系统与 Chrome
-    U->>A: Start(profile_id, expected_revision)
+    U->>A: Start(profile_id, expected_revision, site_key)
     A->>P: T1 BEGIN 比较版本和 stopped，预留 session_id，写 starting COMMIT
     A-->>U: 已受理，返回 starting 与版本
     A->>C: 独占托管目录并核实原占用
@@ -75,7 +75,7 @@ sequenceDiagram
 
 ## 幂等、重试与补偿
 
-Start、Stop 的重试先 Get。版本未变且未受理才可按原版本重发。启动恢复扫描全部非空运行 ID，在互斥锁内核对原进程、目录和配置。已无进程且可证明无未完成的启动动作才释放。仍有原实例时，无法可靠继续控制就标记 uncertain，提示用户正常关闭后再复核。恢复不会再次拉起 Chrome，也不通过进程号强杀。
+OpenSite 取得同一配置的操作锁，核对版本和运行身份后激活目标页或新建标签，不创建其他运行。Start、Stop 的重试先 Get。版本未变且未受理才可按原版本重发。启动恢复扫描全部非空运行 ID，在互斥锁内核对原进程、目录和配置。已无进程且可证明无未完成的启动动作才释放。仍有原实例时，无法可靠继续控制就标记 uncertain，提示用户正常关闭后再复核。恢复不会再次拉起 Chrome，也不通过进程号强杀。
 
 ## 权限与失败
 

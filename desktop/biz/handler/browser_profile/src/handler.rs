@@ -3,9 +3,24 @@ use std::sync::Arc;
 use volo_gen::desktop::browser_profile as wire;
 use volo_grpc::{Request, Response, Status};
 
-pub(super) struct Handler(pub(super) Arc<ProfileService>);
+use browser_lifecycle::Lifecycle;
+pub(super) struct Handler(
+    pub(super) Arc<ProfileService>,
+    pub(super) Option<Arc<Lifecycle>>,
+);
 
 impl Handler {
+    async fn lifecycle(
+        &self,
+        operation: impl FnOnce(&Lifecycle) -> Result<Profile, Error> + Send + 'static,
+    ) -> Result<Profile, Option<ErrorKind>> {
+        let driver = self.1.clone().ok_or(None)?;
+        tokio::task::spawn_blocking(move || operation(&driver))
+            .await
+            .map_err(|_| Some(ErrorKind::Internal))?
+            .map_err(|e| Some(e.kind()))
+    }
+
     async fn execute<T: Send + 'static>(
         &self,
         operation: impl FnOnce(&ProfileService) -> Result<T, Error> + Send + 'static,
@@ -88,19 +103,61 @@ impl wire::BrowserProfileService for Handler {
 
     async fn start(
         &self,
-        _: Request<wire::StartRequest>,
+        request: Request<wire::StartRequest>,
     ) -> Result<Response<wire::BrowserProfile>, Status> {
-        Err(Status::unimplemented("browser lifecycle unavailable"))
+        let req = request.into_inner();
+        self.lifecycle(move |driver| {
+            driver.start(
+                req.profile_id.as_str(),
+                req.expected_revision,
+                req.site_key.as_str(),
+            )
+        })
+        .await
+        .map(response)
+        .map_err(lifecycle_status)
+    }
+
+    async fn open_site(
+        &self,
+        request: Request<wire::OpenSiteRequest>,
+    ) -> Result<Response<wire::BrowserProfile>, Status> {
+        let req = request.into_inner();
+        self.lifecycle(move |driver| {
+            driver.open_site(
+                req.profile_id.as_str(),
+                req.expected_revision,
+                req.session_id.as_str(),
+                req.site_key.as_str(),
+            )
+        })
+        .await
+        .map(response)
+        .map_err(lifecycle_status)
     }
 
     async fn stop(
         &self,
-        _: Request<wire::StopRequest>,
+        request: Request<wire::StopRequest>,
     ) -> Result<Response<wire::BrowserProfile>, Status> {
-        Err(Status::unimplemented("browser lifecycle unavailable"))
+        let req = request.into_inner();
+        self.lifecycle(move |driver| {
+            driver.stop(
+                req.profile_id.as_str(),
+                req.expected_revision,
+                req.session_id.as_str(),
+            )
+        })
+        .await
+        .map(response)
+        .map_err(lifecycle_status)
     }
 }
 
+fn lifecycle_status(kind: Option<ErrorKind>) -> Status {
+    kind.map(status)
+        .unwrap_or_else(|| Status::unimplemented("browser lifecycle unavailable"))
+}
 fn status(kind: ErrorKind) -> Status {
     match kind {
         ErrorKind::Invalid => Status::invalid_argument("invalid profile input"),

@@ -9,6 +9,9 @@ workspace = true
 
 [dependencies]
 profile-service.workspace = true
+browser-lifecycle.workspace = true
+account-verification.workspace = true
+account-service.workspace = true
 tokio.workspace = true
 volo.workspace = true
 volo-grpc.workspace = true

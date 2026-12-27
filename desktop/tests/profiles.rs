@@ -45,6 +45,7 @@ async fn authorization_is_checked_before_all_management_methods() -> Result<(), 
             client.update(&id, 1, "B", Proxy::Direct).await,
             client.delete(&id, 1).await,
             client.start(&id, 1).await,
+            client.open(&id, 1, &new_id(), "doubao").await,
             client.stop(&id, 1, &new_id()).await,
         ] {
             assert_eq!(outcome, Err(ClientError::Unauthenticated));

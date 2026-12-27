@@ -12,6 +12,11 @@ members = [
     "desktop/biz/handler/browser_profile",
     "desktop/biz/shared/client/browser_profile",
     "desktop/biz/workflow/browser_lifecycle",
+    "desktop/biz/workflow/account_verification",
+    "desktop/biz/domain/site_account",
+    "desktop/biz/service/site_account",
+    "desktop/biz/dal/repo/site_account",
+    "desktop/biz/shared/client/site_account",
     "internal/volo_gen",
     "harness",
 ]
@@ -39,10 +44,17 @@ profile-service = { path = "desktop/biz/service/browser_profile" }
 profile-repo = { path = "desktop/biz/dal/repo/browser_profile" }
 profile-handler = { path = "desktop/biz/handler/browser_profile" }
 profile-client = { path = "desktop/biz/shared/client/browser_profile" }
+browser-lifecycle = { path = "desktop/biz/workflow/browser_lifecycle" }
+account-verification = { path = "desktop/biz/workflow/account_verification" }
+account-domain = { path = "desktop/biz/domain/site_account" }
+account-service = { path = "desktop/biz/service/site_account" }
+account-repo = { path = "desktop/biz/dal/repo/site_account" }
+account-client = { path = "desktop/biz/shared/client/site_account" }
 rusqlite = { version = "0.38", features = ["bundled"] }
 getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ring = "0.17"
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 thiserror = "2"

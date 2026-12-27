@@ -1,5 +1,11 @@
 //! Authenticated management listener. Health is served on a separate socket.
+mod accounts;
 mod handler;
+
+use account_verification::Verification;
+use accounts::Accounts;
+use browser_lifecycle::Lifecycle;
+use volo_gen::desktop::site_account::SiteAccountServiceServer;
 
 use handler::Handler;
 use profile_service::ProfileService;
@@ -30,6 +36,24 @@ pub struct ManagementServer {
 
 impl ManagementServer {
     pub async fn start(service: Arc<ProfileService>, token: String) -> io::Result<Self> {
+        Self::listen(service, token, None, None).await
+    }
+
+    pub async fn start_full(
+        service: Arc<ProfileService>,
+        token: String,
+        lifecycle: Arc<Lifecycle>,
+        accounts: Arc<Verification>,
+    ) -> io::Result<Self> {
+        Self::listen(service, token, Some(lifecycle), Some(accounts)).await
+    }
+
+    async fn listen(
+        service: Arc<ProfileService>,
+        token: String,
+        lifecycle: Option<Arc<Lifecycle>>,
+        accounts: Option<Arc<Verification>>,
+    ) -> io::Result<Self> {
         if token.len() != 64
             || !token
                 .bytes()
@@ -47,14 +71,23 @@ impl ManagementServer {
         let port = socket.local_addr()?.port();
         let (stop, stopped) = oneshot::channel();
         let task = tokio::spawn(async move {
-            let profiles =
-                ServiceBuilder::new(BrowserProfileServiceServer::new(Handler(service))).build();
-            Server::new()
+            let profiles = ServiceBuilder::new(BrowserProfileServiceServer::new(Handler(
+                service, lifecycle,
+            )))
+            .build();
+            let mut server = Server::new()
                 .layer(layer_fn(move |router| AuthenticatedRouter {
                     router,
                     expected: expected.clone(),
                 }))
-                .add_service(profiles)
+                .add_service(profiles);
+            if let Some(workflow) = accounts {
+                let session = Accounts(Arc::new(workflow.management_session()));
+                server = server.add_service(
+                    ServiceBuilder::new(SiteAccountServiceServer::new(session)).build(),
+                );
+            }
+            server
                 .run_with_shutdown(DefaultIncoming::from(socket), async {
                     let _ = stopped.await;
                     Ok(())

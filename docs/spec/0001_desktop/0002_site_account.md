@@ -13,11 +13,15 @@
 | 目录 | 责任 |
 |---|---|
 | `desktop/ui`、`desktop/biz/shared/client/site_account` | 展示临时候选、当前绑定和最后一次核验时间。客户端转换 Volo 类型并保留业务错误含义 |
-| `desktop/biz/handler/site_account` | 校验管理身份并转换请求。Get、List 进入服务，其余调用按是否需要外部证据选择编排或本地服务 |
+| `desktop/biz/handler/browser_profile/src/accounts.rs` | 校验管理身份并转换请求。Get、List 进入服务，其余调用按是否需要外部证据选择编排或本地服务 |
 | `desktop/biz/workflow/account_verification` | 依次调用配置与账号服务，协调页面读取、确认、重新核验、占用释放。只通过注入的接口访问站点 |
 | `desktop/biz/service/site_account`、`desktop/biz/domain/site_account` | 单绑定用例、不可变身份与核验结论。配置仅按 ID 关联，不引入同层依赖 |
 | `desktop/biz/dal/repo/site_account` | 在本地写事务内同时校验配置现状和账号版本，维护唯一性 |
 | `desktop/src`、`desktop/biz/shared/client/<adapter>` | 装配受控页面适配器、候选引用存储与时钟。按站点注册实现，公共流程不按站点名称分支 |
+
+两个管理服务在同一个 handler crate 内分别注册，共用鉴权和回环端口。服务、仓储和客户端各自独立。站点核验经受管 Chrome 的私有管道，只读指定站点顶层页面中明确的当前账号控件。先按来源筛选页面，执行前再在隔离环境校验一次来源。无可信 ID、多页歧义、跳转或控件不匹配时无法确认。候选只显示末四位，持久化主体引用为站点和 ID 的 SHA-256 摘要。它仍是敏感标识，只保存在本机。
+
+2026-12-27 已验证本机模拟页面和真实 Chrome。豆包和 Muse 的正式账号控件没有稳定性证据。可直接使用手动登录，身份识别失败不代表已登出，也不能据此授权 Worker。
 
 ## 持久化与身份规则
 

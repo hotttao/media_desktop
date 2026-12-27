@@ -1,8 +1,15 @@
+use crate::accounts::{self, Site};
+use std::collections::HashMap;
+mod browser;
 use profile_client::{Client, ClientError, Phase, Profile, Proxy, new_id};
 
 #[derive(Clone, Debug)]
 pub(super) enum Action {
     Reload,
+    Poll,
+    Accounts(accounts::Action),
+    Browser(String, i64, Option<Site>),
+    Outcome(String, u64, Result<Profile, ClientError>),
     New,
     Edit(String),
     Retire(String),
@@ -72,6 +79,8 @@ impl Form {
 
 enum Call {
     List,
+    Browser(Profile, Option<Site>),
+    Check(String),
     Get(String),
     Write(Form),
 }
@@ -84,6 +93,19 @@ pub(super) struct Request {
 impl Request {
     pub async fn send(self, client: Client) -> Action {
         let result = match self.call {
+            Call::Browser(item, site) => {
+                let id = item.profile_id;
+                let session = item.session_id.as_deref().unwrap_or_default();
+                let result = match site {
+                    Some(site) => client.open(&id, item.revision, session, site.key()).await,
+                    None => client.stop(&id, item.revision, session).await,
+                };
+                return Action::Outcome(id, self.serial, result);
+            }
+            Call::Check(id) => {
+                let result = client.get(&id).await;
+                return Action::Outcome(id, self.serial, result);
+            }
             Call::List => return Action::Listed(self.serial, client.list().await),
             Call::Get(id) => client.get(&id).await,
             Call::Write(f) => match f.mode {
@@ -107,6 +129,10 @@ enum Pending {
 
 pub(super) struct Profiles {
     pub items: Vec<Profile>,
+    pub accounts: Option<accounts::Accounts>,
+    browser_errors: HashMap<String, &'static str>,
+    browser_serial: u64,
+    browsers: HashMap<String, browser::Flight>,
     pub nodes: Vec<(String, String)>,
     pub form: Option<Form>,
     pub loaded: bool,
@@ -121,6 +147,10 @@ impl Profiles {
         Self {
             nodes,
             items: Vec::new(),
+            accounts: None,
+            browser_errors: HashMap::new(),
+            browser_serial: 0,
+            browsers: HashMap::new(),
             loaded: false,
             list_error: None,
             notice: None,
@@ -132,6 +162,10 @@ impl Profiles {
 
     pub fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    pub fn can_reload(&self) -> bool {
+        !self.busy() && self.browsers.is_empty()
     }
 
     pub fn reading(&self) -> bool {
@@ -155,15 +189,26 @@ impl Profiles {
             && (form.retiring() || (form.valid_name() && self.known(&form.proxy)))
     }
 
-    // A new request owns all incoming profile results until it completes.
-    // Opening a dialog also invalidates an in-flight background list refresh.
+    // Browser commands may overlap a form write on another profile. They only
+    // invalidate background lists, never the editor's request serial.
     fn begin(&mut self, call: Call) -> Request {
-        self.serial += 1;
-        self.pending = Some(match call {
+        let pending = match call {
             Call::List => Pending::List,
             Call::Get(_) => Pending::Read,
             Call::Write(_) => Pending::Write,
-        });
+            Call::Browser(..) | Call::Check(_) => {
+                self.browser_serial += 1;
+                if self.pending == Some(Pending::List) {
+                    self.pending = None;
+                }
+                return Request {
+                    serial: self.browser_serial,
+                    call,
+                };
+            }
+        };
+        self.serial += 1;
+        self.pending = Some(pending);
         Request {
             serial: self.serial,
             call,
@@ -172,6 +217,11 @@ impl Profiles {
 
     pub fn update(&mut self, action: Action) -> Option<Request> {
         match action {
+            Action::Browser(id, revision, site) => return self.browser(id, revision, site),
+            Action::Outcome(id, serial, result) => return self.outcome(id, serial, result),
+            Action::Poll if self.poll_seconds().is_some() && self.can_reload() => {
+                return Some(self.begin(Call::List));
+            }
             Action::Listed(serial, result)
                 if serial == self.serial && self.pending == Some(Pending::List) =>
             {
@@ -185,6 +235,7 @@ impl Profiles {
                         if stale {
                             self.list_error = Some(ClientError::Conflict);
                         } else {
+                            self.observe_phases(&items);
                             self.items = items;
                             self.loaded = true;
                             self.list_error = None;
@@ -200,8 +251,12 @@ impl Profiles {
                 self.pending = None;
                 return self.snapshot(result, reading);
             }
-            Action::Reload if !self.busy() && self.form.is_none() => {
+            Action::Reload if self.can_reload() && self.form.is_none() => {
+                if let Some(accounts) = &mut self.accounts {
+                    accounts.refresh_summaries();
+                }
                 self.notice = None;
+                self.browser_errors.clear();
                 self.list_error = None;
                 return Some(self.begin(Call::List));
             }
@@ -210,7 +265,9 @@ impl Profiles {
             {
                 self.form = match &action {
                     Action::Edit(id) | Action::Retire(id) => {
-                        let item = self.find(id).filter(|p| p.phase == Phase::Stopped)?;
+                        let item = self
+                            .find(id)
+                            .filter(|p| p.phase == Phase::Stopped && !self.in_flight(id))?;
                         Some(Form {
                             id: id.clone(),
                             name: item.display_name.clone(),

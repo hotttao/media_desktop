@@ -11,3 +11,4 @@ workspace = true
 iced.workspace = true
 health-client.workspace = true
 profile-client.workspace = true
+account-client.workspace = true

@@ -338,3 +338,146 @@ fn verification_failure_only_allows_another_read_or_cancel() {
     assert!(state.form.is_none());
     assert_eq!(state.items, [item("a", "B", 2)]);
 }
+
+fn active(id: &str, phase: Phase, revision: i64) -> Profile {
+    let mut p = item(id, id, revision);
+    p.phase = phase;
+    p.session_id = Some(format!("session-{id}"));
+    p
+}
+
+#[test]
+fn lifecycle_uses_the_current_session_and_does_not_mark_starting_as_ready() {
+    let mut state = loaded(vec![item("a", "A", 1)]);
+    let open = Action::Browser("a".into(), 1, Some(Site::Doubao));
+    let start = dispatch(&mut state, open.clone());
+    assert!(matches!(start.call,Call::Browser(p,Some(Site::Doubao)) if p.session_id.is_none()));
+    local(&mut state, open);
+    local(&mut state, Action::Edit("a".into()));
+    assert!(state.form.is_none());
+    local(
+        &mut state,
+        Action::Outcome(
+            "a".into(),
+            start.serial,
+            Ok(active("a", Phase::Starting, 2)),
+        ),
+    );
+    assert_eq!(state.poll_seconds(), Some(1));
+    assert!(!state.can_open(&state.items[0]));
+    let poll = dispatch(&mut state, Action::Poll);
+    let running = active("a", Phase::Running, 3);
+    local(
+        &mut state,
+        Action::Listed(poll.serial, Ok(vec![running.clone()])),
+    );
+    assert_eq!(state.poll_seconds(), Some(4));
+    let site = dispatch(&mut state, Action::Browser("a".into(), 3, Some(Site::Muse)));
+    assert!(matches!(site.call,Call::Browser(p,Some(Site::Muse)) if p==running));
+    local(
+        &mut state,
+        Action::Outcome("a".into(), site.serial, Ok(running.clone())),
+    );
+    local(&mut state, Action::Browser("a".into(), 2, None));
+    let stop = dispatch(&mut state, Action::Browser("a".into(), 3, None));
+    assert!(matches!(stop.call,Call::Browser(p,None) if p==running));
+    local(
+        &mut state,
+        Action::Outcome("a".into(), stop.serial, Ok(active("a", Phase::Stopping, 4))),
+    );
+    assert_eq!(state.poll_seconds(), Some(1));
+    assert!(!state.can_open(&state.items[0]));
+    assert!(!state.can_close(&state.items[0]));
+    let poll = dispatch(&mut state, Action::Poll);
+    local(
+        &mut state,
+        Action::Listed(poll.serial, Ok(vec![item("a", "A", 5)])),
+    );
+    assert_eq!(state.poll_seconds(), None);
+    assert!(state.can_open(&state.items[0]));
+}
+
+#[test]
+fn stale_list_and_duplicate_browser_result_do_not_replace_the_latest_phase() {
+    let mut state = loaded(vec![active("a", Phase::Running, 4)]);
+    let poll = dispatch(&mut state, Action::Poll);
+    let stop = dispatch(&mut state, Action::Browser("a".into(), 4, None));
+    let check = dispatch(
+        &mut state,
+        Action::Outcome("a".into(), stop.serial, Err(ClientError::Timeout)),
+    );
+    assert!(matches!(check.call,Call::Check(id) if id=="a"));
+    local(&mut state, Action::Listed(poll.serial, Ok(vec![])));
+    local(
+        &mut state,
+        Action::Outcome("a".into(), stop.serial, Ok(active("a", Phase::Running, 4))),
+    );
+    assert!(state.in_flight("a"));
+    local(
+        &mut state,
+        Action::Outcome("a".into(), check.serial, Ok(item("a", "A", 6))),
+    );
+    assert_eq!(state.items[0].phase, Phase::Stopped);
+    assert!(!state.in_flight("a"));
+}
+
+#[test]
+fn one_browser_timeout_cannot_discard_another_profiles_edit() {
+    let mut state = loaded(vec![item("a", "A", 1), item("b", "B", 1)]);
+    let open = dispatch(
+        &mut state,
+        Action::Browser("a".into(), 1, Some(Site::Doubao)),
+    );
+    local(&mut state, Action::Edit("b".into()));
+    local(&mut state, Action::Rename("草稿".into()));
+    let write = dispatch(&mut state, Action::Submit);
+    let check = dispatch(
+        &mut state,
+        Action::Outcome("a".into(), open.serial, Err(ClientError::Timeout)),
+    );
+    local(
+        &mut state,
+        Action::Outcome("a".into(), check.serial, Ok(active("a", Phase::Running, 3))),
+    );
+    local(&mut state, Action::Poll);
+    assert_eq!(draft(&state).name, "草稿");
+    local(
+        &mut state,
+        Action::Snapshot(write.serial, Ok(item("b", "草稿", 2))),
+    );
+    assert!(state.form.is_none());
+    assert_eq!(state.poll_seconds(), Some(4));
+}
+
+#[test]
+fn failure_and_unconfirmed_occupation_are_visible_and_do_not_fall_back_to_direct() {
+    let mut broken = item("b", "B", 1);
+    broken.proxy = Proxy::Clash("absent".into());
+    let mut state = loaded(vec![
+        active("a", Phase::Starting, 2),
+        broken.clone(),
+        active("c", Phase::Uncertain, 3),
+    ]);
+    let poll = dispatch(&mut state, Action::Poll);
+    local(
+        &mut state,
+        Action::Listed(
+            poll.serial,
+            Ok(vec![
+                item("a", "A", 3),
+                broken,
+                active("c", Phase::Uncertain, 3),
+            ]),
+        ),
+    );
+    assert!(state.browser_error(&state.items[0]).is_some());
+    assert!(state.browser_error(&state.items[2]).is_some());
+    for id in ["b", "c"] {
+        local(
+            &mut state,
+            Action::Browser(id.into(), if id == "c" { 3 } else { 1 }, Some(Site::Doubao)),
+        );
+    }
+    local(&mut state, Action::Retire("c".into()));
+    assert!(state.form.is_none());
+}

@@ -17,7 +17,7 @@ async fn missing_catalog_preserves_the_old_selection_until_explicit_repair() -> 
     let id = new_id();
     let selected = Proxy::Clash("demo".into());
     let first = original.client.create(&id, "B", selected.clone()).await?;
-    original.server.shutdown().await?;
+    original.shutdown().await?;
 
     fs::write(path, "invalid catalog")?;
     let repaired = start(root.clone()).await?;
@@ -31,7 +31,7 @@ async fn missing_catalog_preserves_the_old_selection_until_explicit_repair() -> 
     assert_eq!(updated.revision, 2);
     assert_eq!(updated.proxy, Proxy::Direct);
     assert!(!root.join("profiles").exists());
-    repaired.server.shutdown().await?;
+    repaired.shutdown().await?;
     Ok(())
 }
 

@@ -12,6 +12,7 @@ service BrowserProfileService {
   rpc Update(UpdateRequest) returns (BrowserProfile);
   rpc Delete(DeleteRequest) returns (BrowserProfile);
   rpc Start(StartRequest) returns (BrowserProfile);
+  rpc OpenSite(OpenSiteRequest) returns (BrowserProfile);
   rpc Stop(StopRequest) returns (BrowserProfile);
 }
 
@@ -81,6 +82,15 @@ message DeleteRequest {
 message StartRequest {
   string profile_id = 1;
   int64 expected_revision = 2;
+  // Empty selects the default site. Never a URL.
+  string site_key = 3;
+}
+
+message OpenSiteRequest {
+  string profile_id = 1;
+  int64 expected_revision = 2;
+  string session_id = 3;
+  string site_key = 4;
 }
 
 message StopRequest {

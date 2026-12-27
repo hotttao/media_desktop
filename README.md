@@ -4,15 +4,20 @@
 
 [领域地图](docs/ddd/CONTEXT-MAP.md) · [对象与职责](docs/ddd/desktop/BOUNDARY.md) · [业务术语](docs/ddd/desktop/CONTEXT.md) · [实现规格](docs/spec/README.md) · [开发计划](docs/plan/README.md)
 
-目前可在中文窗口新建、查看、编辑和退役浏览器配置。重启后保留名称和默认出口。其他窗口先保存时，当前窗口保留草稿，供用户重新读取和核对。退役记录不再列出，磁盘资料保留，原 ID 不能复用。
+## 登录豆包
 
-P1 只管理配置。保存时不会创建 Chrome 目录或启动浏览器，也不会连接 Clash、登录网站或领取工作流任务。窗口顶栏的「重新检测」仅检测本机通信。
+1. 在仓库根目录运行 `make run`。已有配置直接使用。第一次打开时点「新建配置」，输入如「工作账号」，选直连或一个已配置的 Clash 节点，点「创建配置」。
+2. 点该行「打开豆包」。工作台会拉起一个独立的、可见的系统 Chrome 窗口，在网页中自行完成登录。工作台不接收密码、验证码或 Cookie。
+3. 回到工作台点同一行的「Muse」，在这个 Chrome 中打开另一个标签页。再次点击已有站点会切到该页。另一个豆包账号要用第二行配置。
+4. 点「关闭」会退出这份配置的整个 Chrome，包括其他标签页。正常退出工作台也会关闭由它启动的实例。下次仍点原配置，Chrome 复用本地资料，登录有效期由网站决定。退役保留磁盘资料并永久停用该 ID。
 
-[P1 窗口演示、并发冲突与验收结果](docs/review/desktop/browser-profile/README.md)
+「运行中」代表浏览器受工作台控制。「站点账号」可尝试只读识别、确认绑定、复核或在关闭后解除绑定。登录不要求先绑定。无法识别时仍可手动使用网站。如果重启后显示「待复核」，请先打开对应站点。只在有明确身份依据时接受绑定，换号不会覆盖旧绑定。正式站点稳定身份与自动生成视频尚未验收。
+
+[浏览器和代理实测](docs/review/desktop/browser-session/README.md) · [早期配置管理验收](docs/review/desktop/browser-profile/README.md)
 
 ## 启动
 
-在 Linux 上准备 [Rustup](https://rust-lang.org/tools/install/)、C 链接器、Make、Git 和 Python 3（测试使用其标准库中的 SQLite 3.37 或更新版本）。使用当前 stable 工具链，包含 rustfmt 和 Clippy。图形模式还需要 X11 或 Wayland 会话和中文字体。本机验证使用 Debian、Rust 1.101.0、X11 与 Noto Sans CJK。
+在 Linux 上准备 [Rustup](https://rust-lang.org/tools/install/)、C 链接器、Make、Git 和 Python 3（测试使用其标准库中的 SQLite 3.37 或更新版本）。使用当前 stable 工具链，包含 rustfmt 和 Clippy。图形模式还需要 X11 或 Wayland 会话和中文字体。打开站点使用 Linux 的 Google Chrome 或 Chromium，可用 `MEDIA_DESKTOP_CHROME` 指向本机可信程序的绝对路径。控制通道使用继承管道，不需要安装 Node.js、WebDriver 或开放调试端口。本机验证使用 Debian、Rust 1.101.0、X11 与 Noto Sans CJK。
 
 ```sh
 make install-hooks
@@ -36,7 +41,19 @@ make run
 ]
 ```
 
-键、名称和监听地址分别唯一，监听只接受回环 IP 与非零端口。节点键使用 1 至 128 个 ASCII 字母、数字、下划线或连字符。禁止在文件中填写凭据。目录无效时停用代理选项，之前保存的引用保留并标为失效，用户可以重新选择。连通性、节点归属核对和 Chrome 启停留到 P2 验收。
+键、名称和监听地址分别唯一，监听只接受回环 IP 与非零端口。节点键使用 1 至 128 个 ASCII 字母、数字、下划线或连字符。禁止在文件中填写凭据。目录无效时停用代理选项，之前保存的引用保留并标为失效，用户可以重新选择。每个 listener 都要是独立的本机 HTTP 或 mixed 监听，绑定到固定的具体节点。name 要和 Mihomo 实际连接链的出口名称一致。工作台不会修改全局策略或帮你创建监听。
+
+例如，在你维护的 Mihomo 配置中，两个节点存在时可给它们分配不同入口。以下仅展示 listeners 部分。
+
+```yaml
+listeners:
+  - { name: studio-a, type: http, listen: 127.0.0.1, port: 18101, proxy: 节点一 }
+  - { name: studio-b, type: http, listen: 127.0.0.1, port: 18102, proxy: 节点二 }
+```
+
+在同一私有应用目录中放置 `mihomo.json`，例如 `{"address":"127.0.0.1:9090"}`。地址为本地控制器。控制器启用密钥时，在这个私有文件中另设 `secret` 字段并将文件权限设为 0600。不要提交该文件。地址、端口均按自己的实际设置填写。依赖 `/usr/bin/curl`。启动前只向目标站点发起 CONNECT 探测，通过本机控制器核对实际连接与出口。核对失败不打开浏览器。直连配置不需要这两个文件。
+
+若浏览器状态待确认，请先手动关闭对应 Chrome，稍后刷新。不要删除资料、锁文件或重建配置来替代恢复。工作台验证启动时刻的映射。外部修改代理、监听或配置前先关闭对应 Chrome，修改后重开。
 
 ## 从一次调用读代码
 

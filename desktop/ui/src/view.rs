@@ -1,12 +1,12 @@
+mod accounts;
 use super::{
     App, FONT, Message, Status,
     profiles::{Action, Form, Issue, Mode, Profiles, error_text},
 };
+use crate::accounts::{Action as AccountAction, Site};
 use iced::{
     Alignment::Center,
-    Color, Element, Fill, Font,
-    Length::FillPortion,
-    border, color, font,
+    Color, Element, Fill, Font, border, color, font,
     widget::{
         Space, button, column, container, opaque, pick_list, row, scrollable, space, stack, text,
         text_input,
@@ -66,7 +66,35 @@ fn control<M: Clone + 'static>(
     tone: Color,
     solid: bool,
 ) -> Element<'static, M> {
-    button(text(label).size(14))
+    styled_button(text(label).size(14).into(), event, tone, solid)
+}
+
+fn cell(
+    label: &'static str,
+    event: Option<Action>,
+    tone: Color,
+    solid: bool,
+    width: u32,
+) -> Element<'static, Action> {
+    styled_button(
+        text(label)
+            .size(14)
+            .width(width - 30)
+            .align_x(Center)
+            .into(),
+        event,
+        tone,
+        solid,
+    )
+}
+
+fn styled_button<M: Clone + 'static>(
+    content: Element<'static, M>,
+    event: Option<M>,
+    tone: Color,
+    solid: bool,
+) -> Element<'static, M> {
+    button(content)
         .padding([8, 15])
         .style(move |_, status| {
             let (fg, bg, edge) = match status {
@@ -145,10 +173,14 @@ impl App {
             .height(Fill)
         ];
         let page = container(base).style(|_| panel(color!(0xf3f6fb), 0.));
-        let Some(form) = &self.profiles.form else {
+        let content = if let Some(form) = &self.profiles.form {
+            self.profiles.dialog(form)
+        } else if let Some(dialog) = self.profiles.account_panel() {
+            dialog.map(Action::Accounts)
+        } else {
             return stack![page].into();
         };
-        let dialog = container(self.profiles.dialog(form).map(Message::Profiles))
+        let dialog = container(content.map(Message::Profiles))
             .padding(20)
             .center(Fill)
             .style(|_| panel(INK.scale_alpha(0.34), 0.));
@@ -186,7 +218,7 @@ impl Profiles {
         if self.loaded {
             heading = heading.push(control(
                 "刷新列表",
-                (!self.busy()).then_some(Action::Reload),
+                self.can_reload().then_some(Action::Reload),
                 INK,
                 false,
             ));
@@ -205,6 +237,13 @@ impl Profiles {
             );
         } else if let Some(notice) = self.notice {
             page = page.push(text(notice).size(14).color(GREEN));
+        } else if self.loaded && !empty {
+            let hint = if self.accounts.is_some() {
+                "请在 Chrome 窗口中登录，完成后可通过「站点账号」核验身份。"
+            } else {
+                "打开站点后，请在独立的 Chrome 窗口中完成登录。"
+            };
+            page = page.push(text(hint).size(14).color(MUTED));
         }
         let body = if !enabled {
             placeholder(
@@ -225,7 +264,7 @@ impl Profiles {
         } else if empty {
             placeholder(
                 "还没有浏览器配置",
-                "每个配置独享浏览器资料，可选择直连或本机 Clash 节点。",
+                "先新建配置，再打开豆包或 Muse。请在独立的 Chrome 窗口中登录。",
                 Some(("＋ 新建配置", Action::New)),
             )
         } else {
@@ -243,13 +282,12 @@ impl Profiles {
 
     fn table(&self) -> Element<'_, Action> {
         let header = row![
-            text("配置名称").width(FillPortion(3)),
-            text("默认出口").width(FillPortion(2)),
-            text("运行状态").width(94),
-            text("操作").width(130).align_x(Center)
+            text("配置与网络出口").width(Fill),
+            text("运行状态").width(86),
+            text("浏览器操作").width(228).align_x(Center)
         ]
-        .padding([14, 22])
-        .spacing(12);
+        .padding([13, 20])
+        .spacing(10);
         let mut rows = column![];
         for item in &self.items {
             rows = rows.push(self.entry(item)).push(line());
@@ -266,56 +304,118 @@ impl Profiles {
     }
 
     fn entry<'a>(&'a self, item: &'a Profile) -> Element<'a, Action> {
-        let phase = match item.phase {
-            Phase::Stopped => "已停止",
-            Phase::Starting => "启动中",
-            Phase::Running => "运行中",
-            Phase::Stopping => "停止中",
-            Phase::Uncertain => "待核实",
-            Phase::Retired => "已退役",
+        let id = &item.profile_id;
+        let (phase, tone) = if self.in_flight(id) {
+            ("请求中", BLUE)
+        } else {
+            match item.phase {
+                Phase::Stopped => ("已停止", MUTED),
+                Phase::Starting => ("启动中", BLUE),
+                Phase::Running => ("运行中", GREEN),
+                Phase::Stopping => ("关闭中", BLUE),
+                Phase::Uncertain => ("待核实", RED),
+                Phase::Retired => ("已退役", MUTED),
+            }
         };
-        let editable = item.phase == Phase::Stopped;
-        let meta = format!("{}   ·   版本 {}", ident(&item.profile_id), item.revision);
-        let output = self.output(&item.proxy);
+        let editable = item.phase == Phase::Stopped && !self.in_flight(id);
+        let meta = format!(
+            "{}   ·   版本 {}   ·   {}",
+            ident(id),
+            item.revision,
+            self.output(&item.proxy)
+        );
+        let browser = |site| Action::Browser(id.clone(), item.revision, site);
         let actions = row![
-            control(
-                "编辑",
-                editable.then(|| Action::Edit(item.profile_id.clone())),
+            cell(
+                "打开豆包",
+                self.can_open(item).then(|| browser(Some(Site::Doubao))),
                 BLUE,
-                false
+                true,
+                88
             ),
-            control(
-                "退役",
-                editable.then(|| Action::Retire(item.profile_id.clone())),
-                RED,
-                false
+            cell(
+                "Muse",
+                self.can_open(item).then(|| browser(Some(Site::Muse))),
+                BLUE,
+                false,
+                68
+            ),
+            cell(
+                "关闭",
+                self.can_close(item).then(|| browser(None)),
+                INK,
+                false,
+                58
             )
         ]
-        .spacing(8)
-        .width(130);
-        row![
+        .width(228)
+        .spacing(7);
+        let top = row![
             column![
-                text(&item.display_name).size(16).color(INK).font(BOLD),
-                text(meta).size(13).color(MUTED)
+                text(&item.display_name).size(17).color(INK).font(BOLD),
+                text(meta)
+                    .size(13)
+                    .color(if self.known(&item.proxy) { MUTED } else { RED })
             ]
             .spacing(5)
-            .width(FillPortion(3)),
-            text(output)
-                .size(14)
-                .width(FillPortion(2))
-                .color(if self.known(&item.proxy) { INK } else { RED }),
+            .width(Fill),
             container(
-                row![block(7., 7., MUTED), text(phase).size(14).color(MUTED)]
+                row![block(7., 7., tone), text(phase).size(14).color(tone)]
                     .spacing(7)
                     .align_y(Center)
             )
-            .width(94),
+            .width(86),
             actions
         ]
-        .align_y(Center)
-        .padding([15, 22])
-        .spacing(12)
-        .into()
+        .spacing(10)
+        .align_y(Center);
+        let mut bottom = row![].align_y(Center).spacing(7);
+        if let Some(accounts) = &self.accounts {
+            if let Some(list) = accounts.lists.get(id) {
+                let summary = format!(
+                    "豆包 · {}      Muse · {}",
+                    list.status(item, Site::Doubao),
+                    list.status(item, Site::Muse)
+                );
+                bottom = bottom.push(text(summary).size(14).color(MUTED).width(Fill));
+            } else {
+                bottom = bottom.push(space::horizontal());
+            }
+            bottom = bottom.push(cell(
+                "站点账号",
+                (!self.in_flight(id)).then(|| Action::Accounts(AccountAction::Show(id.clone()))),
+                INK,
+                false,
+                88,
+            ));
+        } else {
+            bottom = bottom.push(
+                text("站点核验不可用，可在浏览器中手动登录。")
+                    .width(Fill)
+                    .size(13)
+                    .color(MUTED),
+            );
+        }
+        bottom = bottom
+            .push(cell(
+                "编辑",
+                editable.then(|| Action::Edit(id.clone())),
+                INK,
+                false,
+                68,
+            ))
+            .push(cell(
+                "退役",
+                editable.then(|| Action::Retire(id.clone())),
+                RED,
+                false,
+                58,
+            ));
+        let mut entry = column![top, bottom].spacing(12).padding([16, 20]);
+        if let Some(message) = self.browser_error(item) {
+            entry = entry.push(text(message).size(14).color(RED));
+        }
+        entry.into()
     }
 
     fn output(&self, proxy: &Proxy) -> String {

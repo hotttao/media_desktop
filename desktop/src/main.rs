@@ -1,3 +1,4 @@
+mod browsers;
 mod config;
 mod management;
 
@@ -35,18 +36,19 @@ fn run_desktop(runtime: &tokio::runtime::Runtime, health_port: u16) -> AppResult
         .map_err(AppError::from)
         .and_then(|root| runtime.block_on(management::start(root)));
     match boot {
-        Ok(management::Management {
-            server,
-            client,
-            nodes,
-        }) => {
-            let result = desktop_ui::run(health_port, Some(client), nodes);
-            runtime.block_on(server.shutdown())?;
+        Ok(app) => {
+            let result = desktop_ui::run(
+                health_port,
+                Some(app.client.clone()),
+                app.nodes.clone(),
+                Some(app.accounts.clone()),
+            );
+            runtime.block_on(app.shutdown())?;
             result.map_err(Into::into)
         }
         Err(error) => {
             eprintln!("配置管理启动失败，保留本机健康检查。{error}");
-            desktop_ui::run(health_port, None, vec![]).map_err(Into::into)
+            desktop_ui::run(health_port, None, vec![], None).map_err(Into::into)
         }
     }
 }

@@ -16,9 +16,15 @@ profile-repo.workspace = true
 profile-service.workspace = true
 profile-handler.workspace = true
 profile-client.workspace = true
+browser-lifecycle.workspace = true
+account-repo.workspace = true
+account-verification.workspace = true
+account-client.workspace = true
 getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+ring.workspace = true
 
 [dev-dependencies]
+account-service.workspace = true
 tempfile.workspace = true

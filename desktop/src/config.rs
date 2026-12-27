@@ -69,17 +69,17 @@ pub fn prepare(root: &Path) -> io::Result<PathBuf> {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct Node {
-    node_ref: String,
-    name: String,
-    listener: SocketAddr,
+pub struct Node {
+    pub node_ref: String,
+    pub name: String,
+    pub listener: SocketAddr,
 }
 
 /// A missing catalog means direct-only editing. Bad or ambiguous mappings are
 /// rejected as a whole, so a saved selection can never silently change targets.
-pub fn catalog(root: &Path) -> io::Result<Vec<(String, String)>> {
+pub fn catalog(root: &Path) -> io::Result<Vec<Node>> {
     let path = root.join("nodes.json");
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid node catalog");
     match path.symlink_metadata() {
@@ -106,7 +106,10 @@ pub fn catalog(root: &Path) -> io::Result<Vec<(String, String)>> {
         {
             return Err(invalid());
         }
-        result.push((node.node_ref, name.to_owned()));
+        result.push(Node {
+            name: name.to_owned(),
+            ..node
+        });
     }
     Ok(result)
 }
@@ -128,7 +131,10 @@ mod tests {
         assert!(catalog(tmp.path())?.is_empty());
         let one = r#"{"node_ref":"one","name":"节点一","listener":"127.0.0.1:9001"}"#;
         fs::write(&path, format!("[{one}]"))?;
-        assert_eq!(catalog(tmp.path())?, vec![("one".into(), "节点一".into())]);
+        assert_eq!(
+            catalog(tmp.path())?,
+            vec![serde_json::from_str::<Node>(one)?]
+        );
         for bad in [
             one.replace("127.0.0.1", "0.0.0.0"),
             one.replace("9001", "0"),

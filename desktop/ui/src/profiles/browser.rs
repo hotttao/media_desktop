@@ -1,0 +1,162 @@
+use super::{Call, ClientError, Phase, Profile, Profiles, Request, Site};
+
+const FAILED: &str = "未能打开站点，请检查 Chrome 安装、资料目录和代理设置。";
+const UNSURE: &str = "暂时无法确认浏览器状态，请先手动关闭对应的 Chrome 窗口，再刷新列表。";
+
+pub(super) struct Flight {
+    serial: u64,
+    checking: bool,
+    closing: bool,
+}
+
+impl Profiles {
+    pub fn poll_seconds(&self) -> Option<u64> {
+        if self.form.is_some() {
+            return None;
+        }
+        if self
+            .items
+            .iter()
+            .any(|p| matches!(p.phase, Phase::Starting | Phase::Stopping))
+        {
+            return Some(1);
+        }
+        self.items
+            .iter()
+            .any(|p| matches!(p.phase, Phase::Running | Phase::Uncertain))
+            .then_some(4)
+    }
+
+    pub fn in_flight(&self, id: &str) -> bool {
+        self.browsers.contains_key(id)
+    }
+
+    pub fn can_open(&self, p: &Profile) -> bool {
+        !self.in_flight(&p.profile_id)
+            && self.list_error.is_none()
+            && match p.phase {
+                Phase::Stopped => self.known(&p.proxy),
+                Phase::Running => p.session_id.is_some(),
+                _ => false,
+            }
+    }
+
+    pub fn can_close(&self, p: &Profile) -> bool {
+        !self.in_flight(&p.profile_id)
+            && p.session_id.is_some()
+            && matches!(p.phase, Phase::Starting | Phase::Running | Phase::Uncertain)
+    }
+
+    pub fn browser_error(&self, p: &Profile) -> Option<&'static str> {
+        if p.phase == Phase::Uncertain {
+            Some(UNSURE)
+        } else {
+            self.browser_errors.get(&p.profile_id).copied()
+        }
+    }
+
+    pub(super) fn observe_phases(&mut self, items: &[Profile]) {
+        for item in items {
+            let Some(old) = self.find(&item.profile_id) else {
+                continue;
+            };
+            if old.phase == Phase::Starting && item.phase == Phase::Stopped {
+                self.browser_errors.insert(item.profile_id.clone(), FAILED);
+            } else if old.phase != item.phase {
+                self.browser_errors.remove(&item.profile_id);
+            }
+        }
+    }
+
+    pub(super) fn browser(
+        &mut self,
+        id: String,
+        revision: i64,
+        site: Option<Site>,
+    ) -> Option<Request> {
+        let p = self.find(&id)?;
+        if self.form.is_some()
+            || p.revision != revision
+            || (site.is_some() && !self.can_open(p))
+            || (site.is_none() && !self.can_close(p))
+        {
+            return None;
+        }
+        // This also invalidates a background list started before the click.
+        let request = self.begin(Call::Browser(p.clone(), site));
+        self.notice = None;
+        self.browser_errors.remove(&id);
+        self.browsers.insert(
+            id,
+            Flight {
+                serial: request.serial,
+                checking: false,
+                closing: site.is_none(),
+            },
+        );
+        Some(request)
+    }
+
+    pub(super) fn outcome(
+        &mut self,
+        id: String,
+        serial: u64,
+        result: Result<Profile, ClientError>,
+    ) -> Option<Request> {
+        if self.browsers.get(&id)?.serial != serial {
+            return None;
+        }
+        let flight = self.browsers.remove(&id)?;
+        match result {
+            Ok(item) => {
+                let old = self.items.iter_mut().find(|p| p.profile_id == id)?;
+                if item.profile_id != id || item.revision < old.revision {
+                    self.browser_errors
+                        .insert(id, "配置版本已过期，请刷新列表。");
+                    return None;
+                }
+                if item.phase == Phase::Retired {
+                    self.items.retain(|p| p.profile_id != id);
+                    return None;
+                }
+                if !flight.closing && item.phase == Phase::Stopped {
+                    self.browser_errors.insert(id, FAILED);
+                } else if flight.checking && item.revision == old.revision {
+                    self.browser_errors
+                        .insert(id, "请求结果未确认，请先检查浏览器窗口。");
+                } else if !flight.closing && !flight.checking && item.phase == Phase::Running {
+                    self.notice = Some("已请求打开站点，请在对应的 Chrome 窗口中完成登录。");
+                }
+                *old = item;
+            }
+            Err(ClientError::Timeout | ClientError::Conflict | ClientError::Unavailable)
+                if !flight.checking =>
+            {
+                // A different profile may have an in-flight form write. Don't
+                // invalidate its serial or replace its pending operation.
+                let request = self.begin(Call::Check(id.clone()));
+                let next = request.serial;
+                self.browsers.insert(
+                    id.clone(),
+                    Flight {
+                        serial: next,
+                        checking: true,
+                        ..flight
+                    },
+                );
+                return Some(request);
+            }
+            Err(_) => {
+                let error = if flight.checking {
+                    "状态核对失败，请刷新列表并检查 Chrome 窗口。"
+                } else if flight.closing {
+                    "未能关闭浏览器，请手动关闭对应的 Chrome 窗口并刷新。"
+                } else {
+                    FAILED
+                };
+                self.browser_errors.insert(id, error);
+            }
+        }
+        None
+    }
+}

@@ -1,0 +1,221 @@
+//! The application owns only Chrome instances connected by a private CDP pipe.
+mod claim;
+mod pipe;
+mod proxy;
+mod site;
+#[cfg(test)]
+mod tests;
+
+use crate::config::Node;
+use account_verification::{Observation, SiteObserver};
+use browser_lifecycle::{BrowserDriver, RunState};
+use claim::Claim;
+use pipe::Chrome;
+use profile_service::{Error, ErrorKind, Profile, ProfileService, Proxy};
+use site::Site;
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+
+struct Session {
+    id: String,
+    claim: Claim,
+    browser: Mutex<Option<Chrome>>,
+}
+
+pub struct Browsers {
+    root: PathBuf,
+    nodes: Vec<Node>,
+    service: Arc<ProfileService>,
+    sessions: Mutex<HashMap<String, Arc<Session>>>,
+}
+
+impl Browsers {
+    pub fn new(root: PathBuf, nodes: Vec<Node>, service: Arc<ProfileService>) -> Self {
+        Self {
+            root,
+            nodes,
+            service,
+            sessions: Mutex::default(),
+        }
+    }
+    fn session(&self, id: &str, session: &str) -> Option<Arc<Session>> {
+        self.sessions
+            .lock()
+            .ok()?
+            .get(id)
+            .filter(|s| s.id == session)
+            .cloned()
+    }
+    fn owned(&self, profile: &Profile) -> Option<Arc<Session>> {
+        self.session(&profile.profile_id, profile.session_id.as_deref()?)
+    }
+}
+
+impl Session {
+    fn state(&self, chrome: &mut Option<Chrome>) -> RunState {
+        if chrome.as_mut().is_some_and(|c| !c.exited()) {
+            RunState::Running
+        } else if self.claim.free() {
+            RunState::Stopped
+        } else {
+            RunState::Uncertain
+        }
+    }
+}
+
+impl BrowserDriver for Browsers {
+    fn reserve(&self, p: &Profile) -> Result<(), Error> {
+        let id = p.session_id.clone().ok_or(ErrorKind::Precondition)?;
+        let mut sessions = self.sessions.lock().map_err(|_| ErrorKind::Internal)?;
+        if sessions.contains_key(&p.profile_id) {
+            return Err(ErrorKind::Unavailable.into());
+        }
+        let claim = Claim::acquire(&self.root, &p.profile_id)?;
+        if !claim.free() {
+            return Err(ErrorKind::Precondition.into());
+        }
+        sessions.insert(
+            p.profile_id.clone(),
+            Arc::new(Session {
+                id,
+                claim,
+                browser: Mutex::new(None),
+            }),
+        );
+        Ok(())
+    }
+    fn release(&self, p: &Profile) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && sessions
+                .get(&p.profile_id)
+                .is_some_and(|s| Some(&s.id) == p.session_id.as_ref())
+        {
+            sessions.remove(&p.profile_id);
+        }
+    }
+    fn owns(&self, p: &Profile) -> bool {
+        self.owned(p).is_some()
+    }
+
+    fn launch(&self, p: &Profile, key: &str) -> RunState {
+        let Some(session) = self.owned(p) else {
+            return RunState::Uncertain;
+        };
+        let Ok(mut slot) = session.browser.lock() else {
+            return RunState::Uncertain;
+        };
+        if slot.is_some() || !session.claim.free() {
+            return RunState::Uncertain;
+        }
+        let Some(site) = Site::from_key(key) else {
+            return RunState::Stopped;
+        };
+        let proxy = match &p.proxy {
+            Proxy::Direct => None,
+            Proxy::Clash(key) => {
+                let active = self
+                    .nodes
+                    .iter()
+                    .find(|n| &n.node_ref == key)
+                    .filter(|node| proxy::verified(&self.root, node, site));
+                let Some(node) = active else {
+                    eprintln!("浏览器 {} 的代理出口未通过核对，已中止启动", p.profile_id);
+                    return RunState::Stopped;
+                };
+                Some(node.listener)
+            }
+        };
+        if !self
+            .service
+            .get(&p.profile_id)
+            .is_ok_and(|snapshot| snapshot == *p)
+        {
+            return RunState::Stopped;
+        }
+        match Chrome::launch(&session.claim.dir, proxy, site.url()) {
+            Ok(mut chrome) => {
+                let ready = chrome.ready();
+                if !ready {
+                    chrome.close();
+                }
+                *slot = Some(chrome);
+                if ready {
+                    return RunState::Running;
+                }
+                eprintln!("浏览器 {} 未能建立控制管道", p.profile_id);
+            }
+            Err(e) => eprintln!("浏览器 {} 启动失败 ({:?})", p.profile_id, e.kind()),
+        }
+        match session.state(&mut slot) {
+            RunState::Stopped => RunState::Stopped,
+            _ => RunState::Uncertain,
+        }
+    }
+
+    fn open_site(&self, p: &Profile, key: &str) -> RunState {
+        let Some(session) = self.owned(p) else {
+            return RunState::Busy;
+        };
+        let Ok(mut slot) = session.browser.try_lock() else {
+            return RunState::Busy;
+        };
+        if let Some(chrome) = slot.as_mut()
+            && let Some(site) = Site::from_key(key)
+            && chrome.open(site)
+        {
+            return RunState::Running;
+        }
+        match session.state(&mut slot) {
+            RunState::Stopped => RunState::Stopped,
+            _ => RunState::Busy,
+        }
+    }
+
+    fn stop(&self, p: &Profile) -> RunState {
+        let Some(session) = self.owned(p) else {
+            return RunState::Busy;
+        };
+        let Ok(mut slot) = session.browser.lock() else {
+            return RunState::Uncertain;
+        };
+        if let Some(chrome) = slot.as_mut() {
+            chrome.close();
+        }
+        if session.state(&mut slot) == RunState::Stopped {
+            RunState::Stopped
+        } else {
+            RunState::Uncertain
+        }
+    }
+
+    fn probe(&self, p: &Profile) -> RunState {
+        if let Some(session) = self.owned(p) {
+            let Ok(mut slot) = session.browser.try_lock() else {
+                return RunState::Busy;
+            };
+            return session.state(&mut slot);
+        }
+        match Claim::acquire(&self.root, &p.profile_id) {
+            Ok(claim) if claim.free() => RunState::Stopped,
+            Err(e) if e.kind() == ErrorKind::Unavailable => RunState::Busy,
+            _ => RunState::Uncertain,
+        }
+    }
+}
+
+impl SiteObserver for Browsers {
+    fn observe(&self, id: &str, sid: &str, key: &str) -> Observation {
+        let (Some(session), Some(site)) = (self.session(id, sid), Site::from_key(key)) else {
+            return Observation::Unknown;
+        };
+        let Ok(mut slot) = session.browser.try_lock() else {
+            return Observation::Unknown;
+        };
+        slot.as_mut()
+            .and_then(|chrome| site.observe(chrome))
+            .unwrap_or(Observation::Unknown)
+    }
+}
