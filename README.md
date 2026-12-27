@@ -2,7 +2,7 @@
 
 独立的 Rust 桌面工程，为 media_workflow 的本地 Worker 提供工作台。[方案与选型](../media_infra/docs/spec/0013_desktop-browser-worker.md#desktop-framework)保存在相邻的 media_infra 仓库。
 
-[领域地图](docs/ddd/CONTEXT-MAP.md) · [对象与职责](docs/ddd/desktop/BOUNDARY.md) · [业务术语](docs/ddd/desktop/CONTEXT.md)
+[领域地图](docs/ddd/CONTEXT-MAP.md) · [对象与职责](docs/ddd/desktop/BOUNDARY.md) · [业务术语](docs/ddd/desktop/CONTEXT.md) · [实现规格](docs/spec/README.md) · [开发计划](docs/plan/README.md)
 
 现在可以启动中文窗口，看到本机服务版本、监听地址和 RPC 往返时间。点击「重新检测」会发起一次新请求。关闭窗口时同步停止本机服务。当前版本不读取 Chrome 用户资料、不连接 Clash 或外部网站，也不领取工作流任务。
 
