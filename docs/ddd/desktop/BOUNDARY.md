@@ -4,6 +4,7 @@
 
 - [浏览器配置](domain/0001-browser-profile/browser-profile.md) · [运行与恢复](workflow/0001-browser-lifecycle/browser-lifecycle.md)
 - [站点账号绑定](domain/0002-site-account/site-account.md) · [人工登录与核验](workflow/0002-account-verification/account-verification.md)
+- [Muse 多图创作](workflow/0004-muse-video/muse-video.md)
 - [本机站点操作、派发与交付恢复](workflow/0003-site-execution/site-execution.md)
 
 ## 对象归属
