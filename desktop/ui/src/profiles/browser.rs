@@ -48,6 +48,22 @@ impl Profiles {
     }
 
     pub fn browser_error(&self, p: &Profile) -> Option<&'static str> {
+        use profile_client::ProxyFailure;
+        if let Some(reason) = p.proxy_failure
+            && !self.in_flight(&p.profile_id)
+            && self.known(&p.proxy)
+        {
+            return Some(match reason {
+                ProxyFailure::Timeout => "等待代理连接超时。请检查节点连通性，或选择其他节点再试。",
+                ProxyFailure::Unavailable => {
+                    "代理节点或本机 Mihomo 不可用。请刷新节点并检查 Clash 设置。"
+                }
+                ProxyFailure::Mismatch => {
+                    "实际代理出口与所选节点不一致。已阻止启动，请检查代理设置。"
+                }
+                ProxyFailure::Controller => "无法读取 Mihomo 连接列表。请检查本机控制器和 curl。",
+            });
+        }
         if p.phase == Phase::Uncertain {
             Some(UNSURE)
         } else {

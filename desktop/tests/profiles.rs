@@ -84,6 +84,7 @@ async fn persist_conflict_and_retire_without_touching_browser_data() -> Result<(
     let direct = client.create(&a, " A ", Proxy::Direct).await?;
     let proxy = Proxy::Clash("test-node".into());
     let proxied = client.create(&b, "B", proxy.clone()).await?;
+    assert_eq!(proxied.proxy_failure, None);
     assert_eq!(direct.display_name, "A");
     assert_eq!(direct.revision, 1);
     assert_eq!(direct.phase, Phase::Stopped);

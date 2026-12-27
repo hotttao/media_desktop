@@ -16,12 +16,21 @@ pub struct Profile {
     pub profile_id: String,
     pub display_name: String,
     pub proxy: Proxy,
+    pub proxy_failure: Option<ProxyFailure>,
     pub extensions: Extensions,
     pub extension_state: ExtensionState,
     pub engine: BrowserEngine,
     pub revision: i64,
     pub phase: Phase,
     pub session_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProxyFailure {
+    Unavailable,
+    Timeout,
+    Mismatch,
+    Controller,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -379,7 +388,19 @@ fn decode_profile(value: wire::BrowserProfile) -> Result<Profile, ClientError> {
         wire::ExtensionState::EXTENSION_STATE_UNAVAILABLE if enabled => ExtensionState::Unavailable,
         _ => return Err(ClientError::Internal),
     };
+    let proxy_failure = match value.proxy_failure {
+        wire::ProxyFailure::PROXY_FAILURE_NONE => None,
+        wire::ProxyFailure::PROXY_FAILURE_UNAVAILABLE => Some(ProxyFailure::Unavailable),
+        wire::ProxyFailure::PROXY_FAILURE_TIMEOUT => Some(ProxyFailure::Timeout),
+        wire::ProxyFailure::PROXY_FAILURE_MISMATCH => Some(ProxyFailure::Mismatch),
+        wire::ProxyFailure::PROXY_FAILURE_CONTROLLER => Some(ProxyFailure::Controller),
+        _ => return Err(ClientError::Internal),
+    };
+    if proxy_failure.is_some() && (phase != Phase::Stopped || proxy == Proxy::Direct) {
+        return Err(ClientError::Internal);
+    }
     Ok(Profile {
+        proxy_failure,
         extensions,
         extension_state,
         engine: match value.engine {

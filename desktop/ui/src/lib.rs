@@ -341,6 +341,7 @@ mod tests {
             session_id: None,
             extensions: profile_client::Extensions::default(),
             engine: profile_client::BrowserEngine::Unknown,
+            proxy_failure: None,
             extension_state: profile_client::ExtensionState::Off,
         });
         app.workspace.select(id.clone());

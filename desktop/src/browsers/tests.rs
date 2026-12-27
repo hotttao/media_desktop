@@ -115,7 +115,17 @@ async fn no_browser_launch_on_unverified_proxy_and_no_arbitrary_navigation()
         Ok::<_, profile_client::ClientError>(())
     })
     .await??;
-    assert_eq!(client.get(&id).await?.revision, 3);
+    let stopped = client.get(&id).await?;
+    assert_eq!(stopped.revision, 3);
+    assert_eq!(
+        stopped.proxy_failure,
+        Some(profile_client::ProxyFailure::Controller)
+    );
+    assert_eq!(client.list().await?[0], stopped);
+    let repaired = client
+        .update(&id, 3, "修复", profile_client::Proxy::Direct)
+        .await?;
+    assert!(repaired.proxy_failure.is_none());
     assert!(!root.join("profiles").join(id).join("Default").exists());
     app.shutdown().await
 }

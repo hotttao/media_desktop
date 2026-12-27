@@ -12,6 +12,7 @@ fn profile() -> Profile {
         session_id: Some("now".into()),
         extensions: profile_client::Extensions::default(),
         engine: profile_client::BrowserEngine::Unknown,
+        proxy_failure: None,
         extension_state: profile_client::ExtensionState::Off,
     }
 }

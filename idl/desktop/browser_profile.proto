@@ -76,6 +76,15 @@ enum BrowserEngine {
   BROWSER_ENGINE_CHROMIUM = 2;
 }
 
+// Local observation for this stopped revision only. Never carries node credentials.
+enum ProxyFailure {
+  PROXY_FAILURE_NONE = 0;
+  PROXY_FAILURE_UNAVAILABLE = 1;
+  PROXY_FAILURE_TIMEOUT = 2;
+  PROXY_FAILURE_MISMATCH = 3;
+  PROXY_FAILURE_CONTROLLER = 4;
+}
+
 message BrowserProfile {
   string profile_id = 1;
   string display_name = 2;
@@ -87,6 +96,7 @@ message BrowserProfile {
   Extensions extensions = 7;
   ExtensionState extension_state = 8;
   BrowserEngine engine = 9;
+  ProxyFailure proxy_failure = 10;
 }
 
 message CreateRequest {

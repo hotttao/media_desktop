@@ -1,6 +1,6 @@
 //! A separate local Mihomo instance pins one session to one concrete node.
 //! No changes to the user's running controller, routing rules or selected group.
-use super::{Active, Node, Site, probe_chain};
+use super::{Node, Prepared};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -41,12 +41,7 @@ fn unavailable() -> io::Error {
     io::Error::other("isolated proxy not ready")
 }
 
-pub(super) fn start(
-    root: &Path,
-    program: &Path,
-    mut proxy: Value,
-    site: Site,
-) -> io::Result<Active> {
+pub(super) fn start(root: &Path, program: &Path, mut proxy: Value) -> io::Result<Prepared> {
     // Give the single upstream a fixed internal name. User labels are not rules.
     const NAME: &str = "MediaDesktopExit";
     proxy["name"] = json!(NAME);
@@ -105,13 +100,12 @@ pub(super) fn start(
                 name: NAME.into(),
                 listener,
             };
-            if probe_chain(&node, site, control, &secret)? && core.alive() {
-                return Ok(Active {
-                    listener,
-                    core: Some(core),
-                });
-            }
-            break;
+            return Ok(Prepared {
+                node,
+                address: control,
+                secret,
+                core: Some(core),
+            });
         }
         thread::sleep(Duration::from_millis(45));
     }
@@ -119,6 +113,7 @@ pub(super) fn start(
 }
 #[cfg(test)]
 mod tests {
+    use super::super::{Site, connect};
     use super::*;
     use std::{
         io::{BufRead, BufReader, Read},
@@ -184,8 +179,19 @@ mod tests {
         };
         let (one, a) = upstream(1)?;
         let (two, b) = upstream(2)?;
-        let first = start(root.path(), &program, one, site)?;
-        let second = start(root.path(), &program, two, site)?;
+        let open = |proxy| {
+            connect(
+                root.path(),
+                crate::clash::Route::Managed {
+                    core: program.clone(),
+                    proxy,
+                },
+                site,
+            )
+            .map_err(|e| format!("proxy failed: {e:?}"))
+        };
+        let first = open(one)?;
+        let second = open(two)?;
         assert_ne!(first.listener, second.listener);
         assert_eq!(check(second.listener)?, 2);
         let address = second.listener;

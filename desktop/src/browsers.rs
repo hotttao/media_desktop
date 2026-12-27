@@ -155,15 +155,21 @@ impl BrowserDriver for Browsers {
         let route = match &p.proxy {
             Proxy::Direct => None,
             Proxy::Clash(key) => {
-                let Ok(active) = self
+                match self
                     .nodes
                     .resolve(key)
+                    .map_err(|_| browser_lifecycle::ProxyFailure::Unavailable)
                     .and_then(|candidate| proxy::connect(&self.root, candidate, site))
-                else {
-                    eprintln!("浏览器 {} 的代理出口未通过核对，已中止启动", p.profile_id);
-                    return RunState::Stopped;
-                };
-                Some(active)
+                {
+                    Ok(active) => Some(active),
+                    Err(reason) => {
+                        eprintln!(
+                            "浏览器 {} 代理核对失败（{reason:?}），已中止启动",
+                            p.profile_id
+                        );
+                        return RunState::ProxyFailed(reason);
+                    }
+                }
             }
         };
         let proxy = route.as_ref().map(|r| r.listener);

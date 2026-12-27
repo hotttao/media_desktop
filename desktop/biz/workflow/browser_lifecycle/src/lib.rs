@@ -19,9 +19,18 @@ mod tests;
 pub enum RunState {
     Running,
     Stopped,
+    ProxyFailed(ProxyFailure),
     Uncertain,
     /// A different desktop holds the claim. Leave its snapshot untouched.
     Busy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProxyFailure {
+    Unavailable,
+    Timeout,
+    Mismatch,
+    Controller,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,6 +89,7 @@ pub trait BrowserDriver: Send + Sync {
 
 struct Context {
     closing: AtomicBool,
+    failures: Mutex<HashMap<String, (i64, ProxyFailure)>>,
     service: Arc<ProfileService>,
     driver: Arc<dyn BrowserDriver>,
 }
@@ -101,6 +111,15 @@ struct Slot {
 }
 
 impl Lifecycle {
+    pub fn proxy_failure(&self, profile: &Profile) -> Option<ProxyFailure> {
+        if profile.phase != Phase::Stopped || profile.proxy == profile_service::Proxy::Direct {
+            return None;
+        }
+        let failures = self.context.failures.lock().ok()?;
+        let (revision, reason) = failures.get(&profile.profile_id)?;
+        (*revision == profile.revision).then_some(*reason)
+    }
+
     pub fn engine(&self, profile: &Profile) -> BrowserEngine {
         self.context.driver.engine(profile)
     }
@@ -108,6 +127,7 @@ impl Lifecycle {
     pub fn new(service: Arc<ProfileService>, driver: Arc<dyn BrowserDriver>) -> Self {
         Self {
             context: Arc::new(Context {
+                failures: Mutex::default(),
                 service,
                 driver,
                 closing: AtomicBool::new(false),
@@ -149,6 +169,9 @@ impl Lifecycle {
                 return Err(err);
             }
         };
+        if let Ok(mut failures) = context.failures.lock() {
+            failures.remove(id);
+        }
         let slot = workers.profiles.entry(id.into()).or_default();
         if let Err(err) = slot.enqueue(context.clone(), accepted.clone(), Some(site)) {
             context.driver.release(&accepted);
@@ -342,7 +365,7 @@ impl Context {
     fn observe(&self, snapshot: &Profile, result: RunState) -> Result<(), Error> {
         let observed = match result {
             RunState::Busy => return Ok(()),
-            RunState::Stopped => Phase::Stopped,
+            RunState::Stopped | RunState::ProxyFailed(_) => Phase::Stopped,
             RunState::Running if snapshot.phase == Phase::Running => return Ok(()),
             RunState::Running
                 if snapshot.phase == Phase::Starting && self.driver.owns(snapshot) =>
@@ -352,7 +375,14 @@ impl Context {
             _ if snapshot.phase == Phase::Uncertain => return Ok(()),
             _ => Phase::Uncertain,
         };
-        self.service.report(snapshot, observed)?;
+        if let RunState::ProxyFailed(reason) = result {
+            // Readers of the new revision must also observe its failure reason.
+            let mut failures = self.failures.lock().unwrap_or_else(|err| err.into_inner());
+            let stopped = self.service.report(snapshot, observed)?;
+            failures.insert(stopped.profile_id, (stopped.revision, reason));
+        } else {
+            self.service.report(snapshot, observed)?;
+        }
         if observed == Phase::Stopped {
             self.driver.release(snapshot);
         }

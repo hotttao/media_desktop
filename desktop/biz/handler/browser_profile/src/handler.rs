@@ -230,7 +230,14 @@ fn decode_extensions(value: wire::Extensions) -> Extensions {
 }
 
 fn encode_profile(profile: Profile, lifecycle: Option<&Lifecycle>) -> wire::BrowserProfile {
-    use browser_lifecycle::BrowserEngine;
+    use browser_lifecycle::{BrowserEngine, ProxyFailure};
+    let proxy_failure = match lifecycle.and_then(|owner| owner.proxy_failure(&profile)) {
+        None => wire::ProxyFailure::PROXY_FAILURE_NONE,
+        Some(ProxyFailure::Unavailable) => wire::ProxyFailure::PROXY_FAILURE_UNAVAILABLE,
+        Some(ProxyFailure::Timeout) => wire::ProxyFailure::PROXY_FAILURE_TIMEOUT,
+        Some(ProxyFailure::Mismatch) => wire::ProxyFailure::PROXY_FAILURE_MISMATCH,
+        Some(ProxyFailure::Controller) => wire::ProxyFailure::PROXY_FAILURE_CONTROLLER,
+    };
     let engine = match lifecycle
         .map(|owner| owner.engine(&profile))
         .unwrap_or_default()
@@ -268,6 +275,7 @@ fn encode_profile(profile: Profile, lifecycle: Option<&Lifecycle>) -> wire::Brow
             cookie_bridge: profile.extensions.cookie_bridge,
         }),
         extension_state,
+        proxy_failure,
         engine,
         revision: profile.revision,
         phase: match profile.phase {

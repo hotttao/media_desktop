@@ -11,6 +11,7 @@ fn item(id: &str, name: &str, revision: i64) -> Profile {
         session_id: None,
         extensions: Extensions::default(),
         engine: profile_client::BrowserEngine::Unknown,
+        proxy_failure: None,
         extension_state: ExtensionState::Off,
     }
 }
@@ -699,4 +700,30 @@ fn removal_from_catalog_leaves_the_running_browser_and_session_alone() {
     assert!(state.can_open(&running));
     assert!(state.can_close(&running));
     assert_eq!(state.items, [running]);
+}
+
+#[test]
+fn failed_proxy_diagnostics_are_specific_and_hidden_on_retry() {
+    use profile_client::ProxyFailure;
+    for (failure, label) in [
+        (ProxyFailure::Timeout, "超时"),
+        (ProxyFailure::Unavailable, "不可用"),
+        (ProxyFailure::Mismatch, "不一致"),
+        (ProxyFailure::Controller, "控制器"),
+    ] {
+        let mut p = item("a", "A", 3);
+        p.proxy = Proxy::Clash("demo".into());
+        p.proxy_failure = Some(failure);
+        let mut state = loaded(vec![p.clone()]);
+        assert!(
+            state
+                .browser_error(&p)
+                .is_some_and(|err| err.contains(label))
+        );
+        dispatch(
+            &mut state,
+            Action::Browser("a".into(), 3, Some(Destination::Account(Site::Doubao))),
+        );
+        assert_eq!(state.browser_error(&p), None);
+    }
 }
