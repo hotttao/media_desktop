@@ -53,4 +53,5 @@ BEFORE DELETE ON browser_profiles
 BEGIN
     SELECT RAISE(ABORT, 'retire browser profiles instead of deleting them');
 END;
+PRAGMA user_version = 1;
 COMMIT;

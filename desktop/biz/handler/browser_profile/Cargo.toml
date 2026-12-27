@@ -1,0 +1,15 @@
+[package]
+name = "profile-handler"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+profile-service.workspace = true
+tokio.workspace = true
+volo.workspace = true
+volo-grpc.workspace = true
+volo-gen.workspace = true

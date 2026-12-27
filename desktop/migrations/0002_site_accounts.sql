@@ -58,4 +58,5 @@ WHEN NEW.phase = 'retired' AND EXISTS (
 BEGIN
     SELECT RAISE(ABORT, 'profile still has site accounts');
 END;
+PRAGMA user_version = 2;
 COMMIT;

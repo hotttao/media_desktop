@@ -6,6 +6,11 @@ members = [
     "desktop/biz/handler/health",
     "desktop/biz/service/health",
     "desktop/biz/shared/client/health",
+    "desktop/biz/domain/browser_profile",
+    "desktop/biz/service/browser_profile",
+    "desktop/biz/dal/repo/browser_profile",
+    "desktop/biz/handler/browser_profile",
+    "desktop/biz/shared/client/browser_profile",
     "internal/volo_gen",
     "harness",
 ]
@@ -28,6 +33,18 @@ health-service = { path = "desktop/biz/service/health" }
 health-handler = { path = "desktop/biz/handler/health" }
 desktop-ui = { path = "desktop/ui" }
 health-client = { path = "desktop/biz/shared/client/health" }
+profile-domain = { path = "desktop/biz/domain/browser_profile" }
+profile-service = { path = "desktop/biz/service/browser_profile" }
+profile-repo = { path = "desktop/biz/dal/repo/browser_profile" }
+profile-handler = { path = "desktop/biz/handler/browser_profile" }
+profile-client = { path = "desktop/biz/shared/client/browser_profile" }
+rusqlite = { version = "0.38", features = ["bundled"] }
+getrandom = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+tempfile = "3"
+thiserror = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,31 +1,47 @@
-//! UI messages describe local RPC state only. The client owns the transport.
+//! The window owns presentation state. Both clients own their transport and timeouts.
+mod profiles;
+mod view;
+
 use health_client::Report;
-use iced::{
-    Alignment::Center,
-    Color, Element, Fill, Font, Size, Task, Theme, border, color,
-    widget::{button, column, container, row, space, text},
-    window,
-};
+use iced::{Font, Size, Task, Theme, widget::operation, window};
+use profile_client::Client;
+use profiles::{Action, Profiles};
 
-const INK: Color = color!(0x16243b);
-const MUTED: Color = color!(0x566883);
-
-pub fn run(port: u16) -> iced::Result {
-    iced::application(move || App::start(port), App::update, App::view)
-        .title("Media Desktop")
-        .theme(Theme::Light)
-        .window(window::Settings {
-            size: Size::new(720.0, 480.0),
-            min_size: Some(Size::new(560.0, 450.0)),
-            ..Default::default()
-        })
-        .centered()
-        .run()
+pub fn run(
+    health_port: u16,
+    management: Option<Client>,
+    nodes: Vec<(String, String)>,
+) -> iced::Result {
+    iced::application(
+        move || App::start(health_port, management.clone(), nodes.clone()),
+        App::update,
+        App::view,
+    )
+    .title("Media Desktop")
+    .theme(Theme::Light)
+    .default_font(FONT)
+    .window(window::Settings {
+        size: Size::new(890.0, 560.0),
+        min_size: Some(Size::new(680.0, 450.0)),
+        ..Default::default()
+    })
+    .centered()
+    .run()
 }
+
+const FONT: Font = Font::with_name(if cfg!(target_os = "windows") {
+    "Microsoft YaHei"
+} else if cfg!(target_os = "macos") {
+    "PingFang SC"
+} else {
+    "Noto Sans CJK SC"
+});
 
 struct App {
     port: u16,
     status: Status,
+    management: Option<Client>,
+    profiles: Profiles,
 }
 
 enum Status {
@@ -38,17 +54,23 @@ enum Status {
 enum Message {
     Refresh,
     Checked(Option<Report>),
+    Profiles(Action),
 }
 
 impl App {
-    fn start(port: u16) -> (Self, Task<Message>) {
-        (
-            Self {
-                port,
-                status: Status::Checking,
-            },
-            Self::probe(port),
-        )
+    fn start(
+        port: u16,
+        management: Option<Client>,
+        nodes: Vec<(String, String)>,
+    ) -> (Self, Task<Message>) {
+        let mut app = Self {
+            port,
+            status: Status::Checking,
+            management,
+            profiles: Profiles::new(nodes),
+        };
+        let list = app.update(Message::Profiles(Action::Reload));
+        (app, Task::batch([Self::probe(port), list]))
     }
 
     fn probe(port: u16) -> Task<Message> {
@@ -69,93 +91,21 @@ impl App {
             Message::Refresh => {}
             Message::Checked(Some(report)) => self.status = Status::Ready(report),
             Message::Checked(None) => self.status = Status::Failed,
+            Message::Profiles(action) => {
+                let Some(client) = &self.management else {
+                    return Task::none();
+                };
+                let opening = self.profiles.form.is_none();
+                if let Some(request) = self.profiles.update(action) {
+                    return Task::perform(request.send(client.clone()), Message::Profiles);
+                }
+                if opening && self.profiles.form.as_ref().is_some_and(|f| !f.retiring()) {
+                    return operation::focus("name").chain(operation::move_cursor_to_end("name"));
+                }
+            }
         }
         Task::none()
     }
-
-    fn view(&self) -> Element<'_, Message> {
-        let (state, fg, bg) = match self.status {
-            Status::Checking => ("检测中", color!(0x275ac1), color!(0xe4eeff)),
-            Status::Ready(_) => ("已连接", color!(0x087455), color!(0xdcf7eb)),
-            Status::Failed => ("连接失败", color!(0xaa3142), color!(0xffe6e8)),
-        };
-        let (version, latency) = match &self.status {
-            Status::Ready(report) => (
-                format!("v{}", report.version),
-                format!("{:.2} ms", report.elapsed.as_secs_f64() * 1000.0),
-            ),
-            _ => ("—".into(), "—".into()),
-        };
-        let badge = container(text(state).size(14).color(fg))
-            .padding([5, 13])
-            .style(move |_| panel(bg, 20.0));
-        let header = row![
-            text("Media Desktop").size(24).color(INK),
-            space::horizontal(),
-            text("本地工作台").size(15).color(MUTED)
-        ]
-        .align_y(Center);
-        let mut refresh = button(text("重新检测").size(15)).padding([9, 20]);
-        if !matches!(self.status, Status::Checking) {
-            refresh = refresh.on_press(Message::Refresh);
-        }
-        let card = container(
-            column![
-                row![
-                    text("本机服务").size(23).color(INK),
-                    space::horizontal(),
-                    badge
-                ]
-                .align_y(Center),
-                text("CloudWeGo Volo  /  gRPC").size(15).color(MUTED),
-                space::vertical().height(12),
-                row![
-                    detail("监听地址", format!("127.0.0.1:{}", self.port)),
-                    space::horizontal(),
-                    detail("服务版本", version),
-                    space::horizontal(),
-                    detail("往返耗时", latency),
-                ]
-                .spacing(14),
-                space::vertical().height(14),
-                row![space::horizontal(), refresh],
-            ]
-            .spacing(12),
-        )
-        .padding(26)
-        .style(|_| panel(Color::WHITE, 16.0));
-        let body = column![
-            header,
-            card,
-            text("此处仅检测本机通信。浏览器登录与工作流接单尚未接入。")
-                .size(14)
-                .color(MUTED)
-        ]
-        .spacing(22)
-        .max_width(760);
-        container(body)
-            .padding(28)
-            .center(Fill)
-            .style(|_| panel(color!(0xf1f5fa), 0.0))
-            .into()
-    }
-}
-
-fn panel(background: Color, radius: f32) -> container::Style {
-    container::Style {
-        background: Some(background.into()),
-        border: border::rounded(radius),
-        ..Default::default()
-    }
-}
-
-fn detail(label: &'static str, value: String) -> Element<'static, Message> {
-    column![
-        text(label).size(14).color(MUTED),
-        text(value).font(Font::MONOSPACE).color(INK).size(16)
-    ]
-    .spacing(7)
-    .into()
 }
 
 #[cfg(test)]
@@ -163,8 +113,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn failed_check_can_be_retried() {
-        let (mut app, _) = App::start(0);
+    fn failed_check_can_be_retried_even_without_management() {
+        let (mut app, _) = App::start(0, None, Vec::new());
+        let _ = app.update(Message::Profiles(Action::Reload));
+        assert!(!app.profiles.busy());
         let _ = app.update(Message::Checked(None));
         assert!(matches!(app.status, Status::Failed));
         let _ = app.update(Message::Refresh);

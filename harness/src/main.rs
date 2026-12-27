@@ -30,6 +30,7 @@ struct Package {
 struct Dependency {
     name: String,
     path: Option<PathBuf>,
+    kind: Option<String>,
 }
 
 fn main() -> Check {
@@ -63,7 +64,7 @@ fn main() -> Check {
                 Some(path) => layers
                     .get(path.as_path())
                     .is_some_and(|target| layer.allows(*target)),
-                None => layer.allows_external(&dep.name),
+                None => layer.allows_external(&dep.name, dep.kind.as_deref()),
             };
             if !allowed {
                 return Err(format!(

@@ -1,0 +1,366 @@
+use profile_client::{Client, ClientError, Phase, Profile, Proxy, new_id};
+
+#[derive(Clone, Debug)]
+pub(super) enum Action {
+    Reload,
+    New,
+    Edit(String),
+    Retire(String),
+    Rename(String),
+    Select(Proxy),
+    Cancel,
+    Submit,
+    Read,
+    UseLatest,
+    Listed(u64, Result<Vec<Profile>, ClientError>),
+    Snapshot(u64, Result<Profile, ClientError>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mode {
+    Create,
+    Edit(i64),
+    Retire(i64),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Issue {
+    Retry(&'static str),
+    Read(&'static str),
+    Verify(&'static str),
+    Review,
+    Blocked(&'static str),
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Form {
+    pub id: String,
+    pub name: String,
+    pub proxy: Proxy,
+    pub mode: Mode,
+    pub issue: Option<Issue>,
+}
+
+impl Form {
+    pub fn retiring(&self) -> bool {
+        matches!(self.mode, Mode::Retire(_))
+    }
+
+    pub fn editable(&self) -> bool {
+        !self.retiring() && matches!(self.issue, None | Some(Issue::Retry(_) | Issue::Review))
+    }
+
+    pub fn valid_name(&self) -> bool {
+        (1..=80).contains(&self.name.trim().chars().count()) && !self.name.contains('\0')
+    }
+
+    fn matches_result(&self, item: &Profile) -> bool {
+        let revision = match self.mode {
+            Mode::Create => 1,
+            Mode::Edit(v) | Mode::Retire(v) => v.saturating_add(1),
+        };
+        item.revision == revision
+            && if self.retiring() {
+                item.phase == Phase::Retired
+            } else {
+                item.phase == Phase::Stopped
+                    && item.display_name == self.name.trim()
+                    && item.proxy == self.proxy
+            }
+    }
+}
+
+enum Call {
+    List,
+    Get(String),
+    Write(Form),
+}
+
+pub(super) struct Request {
+    serial: u64,
+    call: Call,
+}
+
+impl Request {
+    pub async fn send(self, client: Client) -> Action {
+        let result = match self.call {
+            Call::List => return Action::Listed(self.serial, client.list().await),
+            Call::Get(id) => client.get(&id).await,
+            Call::Write(f) => match f.mode {
+                Mode::Create => client.create(&f.id, f.name.trim(), f.proxy).await,
+                Mode::Edit(revision) => {
+                    client.update(&f.id, revision, f.name.trim(), f.proxy).await
+                }
+                Mode::Retire(revision) => client.delete(&f.id, revision).await,
+            },
+        };
+        Action::Snapshot(self.serial, result)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    List,
+    Read,
+    Write,
+}
+
+pub(super) struct Profiles {
+    pub items: Vec<Profile>,
+    pub nodes: Vec<(String, String)>,
+    pub form: Option<Form>,
+    pub loaded: bool,
+    pub list_error: Option<ClientError>,
+    pub notice: Option<&'static str>,
+    serial: u64,
+    pending: Option<Pending>,
+}
+
+impl Profiles {
+    pub fn new(nodes: Vec<(String, String)>) -> Self {
+        Self {
+            nodes,
+            items: Vec::new(),
+            loaded: false,
+            list_error: None,
+            notice: None,
+            form: None,
+            serial: 0,
+            pending: None,
+        }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub fn reading(&self) -> bool {
+        self.pending == Some(Pending::Read)
+    }
+
+    pub fn find(&self, id: &str) -> Option<&Profile> {
+        self.items.iter().find(|item| item.profile_id == id)
+    }
+
+    pub fn known(&self, proxy: &Proxy) -> bool {
+        match proxy {
+            Proxy::Direct => true,
+            Proxy::Clash(key) => self.nodes.iter().any(|(id, _)| id == key),
+        }
+    }
+
+    pub fn can_submit(&self, form: &Form) -> bool {
+        !self.busy()
+            && matches!(form.issue, None | Some(Issue::Retry(_)))
+            && (form.retiring() || (form.valid_name() && self.known(&form.proxy)))
+    }
+
+    // A new request owns all incoming profile results until it completes.
+    // Opening a dialog also invalidates an in-flight background list refresh.
+    fn begin(&mut self, call: Call) -> Request {
+        self.serial += 1;
+        self.pending = Some(match call {
+            Call::List => Pending::List,
+            Call::Get(_) => Pending::Read,
+            Call::Write(_) => Pending::Write,
+        });
+        Request {
+            serial: self.serial,
+            call,
+        }
+    }
+
+    pub fn update(&mut self, action: Action) -> Option<Request> {
+        match action {
+            Action::Listed(serial, result)
+                if serial == self.serial && self.pending == Some(Pending::List) =>
+            {
+                self.pending = None;
+                match result {
+                    Ok(items) => {
+                        let stale = items.iter().any(|p| {
+                            self.find(&p.profile_id)
+                                .is_some_and(|old| old.revision > p.revision)
+                        });
+                        if stale {
+                            self.list_error = Some(ClientError::Conflict);
+                        } else {
+                            self.items = items;
+                            self.loaded = true;
+                            self.list_error = None;
+                        }
+                    }
+                    Err(error) => self.list_error = Some(error),
+                }
+            }
+            Action::Snapshot(serial, result)
+                if serial == self.serial && self.form.is_some() && self.busy() =>
+            {
+                let reading = self.reading();
+                self.pending = None;
+                return self.snapshot(result, reading);
+            }
+            Action::Reload if !self.busy() && self.form.is_none() => {
+                self.notice = None;
+                self.list_error = None;
+                return Some(self.begin(Call::List));
+            }
+            Action::New | Action::Edit(_) | Action::Retire(_)
+                if self.loaded && self.form.is_none() =>
+            {
+                self.form = match &action {
+                    Action::Edit(id) | Action::Retire(id) => {
+                        let item = self.find(id).filter(|p| p.phase == Phase::Stopped)?;
+                        Some(Form {
+                            id: id.clone(),
+                            name: item.display_name.clone(),
+                            proxy: item.proxy.clone(),
+                            mode: if matches!(action, Action::Retire(_)) {
+                                Mode::Retire(item.revision)
+                            } else {
+                                Mode::Edit(item.revision)
+                            },
+                            issue: None,
+                        })
+                    }
+                    _ => Some(Form {
+                        id: new_id(),
+                        name: String::new(),
+                        proxy: Proxy::Direct,
+                        mode: Mode::Create,
+                        issue: None,
+                    }),
+                };
+                self.pending = None;
+                self.notice = None;
+            }
+            Action::Cancel if !self.busy() => self.form = None,
+            Action::Submit if self.form.as_ref().is_some_and(|form| self.can_submit(form)) => {
+                return Some(self.begin(Call::Write(self.form.clone()?)));
+            }
+            Action::Read if !self.busy() => {
+                let form = self.form.as_ref()?;
+                if matches!(form.issue, Some(Issue::Read(_) | Issue::Verify(_))) {
+                    return Some(self.begin(Call::Get(form.id.clone())));
+                }
+            }
+            Action::UseLatest if !self.busy() => {
+                let form = self.form.as_ref()?;
+                if matches!(form.issue, Some(Issue::Review)) {
+                    let revision = self.find(&form.id)?.revision;
+                    let form = self.form.as_mut()?;
+                    form.mode = Mode::Edit(revision);
+                    form.issue = None;
+                }
+            }
+            Action::Rename(_) | Action::Select(_) if !self.busy() => {
+                let form = self.form.as_mut()?;
+                if form.editable() {
+                    if let Action::Rename(name) = action {
+                        form.name = name;
+                    } else if let Action::Select(proxy) = action {
+                        form.proxy = proxy;
+                    }
+                    if matches!(form.issue, Some(Issue::Retry(_))) {
+                        form.issue = None;
+                    }
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn snapshot(&mut self, result: Result<Profile, ClientError>, reading: bool) -> Option<Request> {
+        let form = self.form.as_mut()?;
+        let verifying = matches!(form.issue, Some(Issue::Verify(_)));
+        let item = match result {
+            Ok(item) => item,
+            Err(error) => {
+                form.issue = Some(match error {
+                    ClientError::Timeout | ClientError::AlreadyExists if !reading => {
+                        form.issue = Some(Issue::Verify("正在按原标识核对保存结果…"));
+                        let id = form.id.clone();
+                        return Some(self.begin(Call::Get(id)));
+                    }
+                    ClientError::NotFound if reading && form.mode == Mode::Create => {
+                        Issue::Retry("尚未查到记录，可用原标识再次提交。")
+                    }
+                    ClientError::NotFound => Issue::Blocked("没有找到此配置，请关闭后刷新列表。"),
+                    _ if verifying => Issue::Verify("结果尚未确认，请按原标识重新读取。"),
+                    _ if reading => Issue::Read("核对失败，请重新读取。草稿已保留。"),
+                    ClientError::Conflict => {
+                        Issue::Read("其他窗口已修改此配置，请重新读取后核对。")
+                    }
+                    _ => Issue::Retry(error_text(&error)),
+                });
+                return None;
+            }
+        };
+
+        // Never replace a newer snapshot, or apply a reply to a different editor.
+        if item.profile_id != form.id
+            || self
+                .items
+                .iter()
+                .any(|old| old.profile_id == form.id && old.revision > item.revision)
+        {
+            form.issue = Some(Issue::Read("返回的配置或版本不匹配，请重新读取。"));
+            return None;
+        }
+        self.items.retain(|p| p.profile_id != item.profile_id);
+        let retired = item.phase == Phase::Retired;
+        if !retired {
+            self.items.push(item.clone());
+            self.items.sort_by(|a, b| {
+                (&a.display_name, &a.profile_id).cmp(&(&b.display_name, &b.profile_id))
+            });
+        }
+        if (!reading || verifying) && form.matches_result(&item) {
+            self.notice = Some(if reading {
+                "已核对，当前配置与提交结果一致。"
+            } else {
+                match form.mode {
+                    Mode::Create => "已新建配置",
+                    Mode::Edit(_) => "已保存修改",
+                    Mode::Retire(_) => "已退役配置，磁盘资料已保留。",
+                }
+            });
+            self.form = None;
+        } else {
+            form.issue = Some(if retired {
+                Issue::Blocked("此配置已退役，无法再修改。")
+            } else if item.phase != Phase::Stopped {
+                Issue::Blocked("配置当前未停止，请停止后再操作。")
+            } else {
+                match form.mode {
+                    Mode::Create => Issue::Blocked("该标识已有其他配置，请关闭并核对列表。"),
+                    Mode::Retire(_) => {
+                        Issue::Blocked("配置尚未退役，请关闭并核对最新内容后重新操作。")
+                    }
+                    Mode::Edit(_) => Issue::Review,
+                }
+            });
+        }
+        None
+    }
+}
+
+pub(super) fn error_text(error: &ClientError) -> &'static str {
+    match error {
+        ClientError::Invalid => "配置内容无效，请检查名称和出口。",
+        ClientError::NotFound => "未找到配置。",
+        ClientError::AlreadyExists => "此配置标识已被使用。",
+        ClientError::Conflict => "版本已过期，请刷新列表。",
+        ClientError::Precondition => "无法提交，请检查配置状态、节点及关联操作。",
+        ClientError::Unavailable => "管理服务暂时不可用，请稍后重试。",
+        ClientError::Unauthenticated => "管理会话已失效，请重启工作台。",
+        ClientError::PermissionDenied => "当前会话没有管理权限。",
+        ClientError::Unimplemented => "管理服务暂不支持该操作。",
+        ClientError::Timeout => "请求超时，请稍后重试。",
+        ClientError::Internal => "管理服务发生错误，请稍后重试。",
+    }
+}
+
+#[cfg(test)]
+mod tests;

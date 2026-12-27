@@ -1,4 +1,4 @@
-//! The only inbound transport in the prototype. Never listen outside loopback.
+//! Isolated read-only probe. Management methods must never be routed here.
 use std::{io, net::Ipv4Addr};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 use volo::net::DefaultIncoming;

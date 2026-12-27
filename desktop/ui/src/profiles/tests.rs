@@ -1,0 +1,340 @@
+use super::*;
+
+fn item(id: &str, name: &str, revision: i64) -> Profile {
+    Profile {
+        profile_id: id.into(),
+        display_name: name.into(),
+        proxy: Proxy::Direct,
+        revision,
+        phase: Phase::Stopped,
+        session_id: None,
+    }
+}
+
+fn loaded(items: Vec<Profile>) -> Profiles {
+    let mut state = Profiles::new(vec![("demo".into(), "演示节点".into())]);
+    let request = dispatch(&mut state, Action::Reload);
+    local(&mut state, Action::Listed(request.serial, Ok(items)));
+    state
+}
+
+fn dispatch(state: &mut Profiles, action: Action) -> Request {
+    let Some(request) = state.update(action) else {
+        panic!("expected RPC")
+    };
+    request
+}
+
+fn local(state: &mut Profiles, action: Action) {
+    assert!(state.update(action).is_none(), "unexpected RPC");
+}
+
+fn draft(state: &Profiles) -> &Form {
+    let Some(form) = state.form.as_ref() else {
+        panic!("no draft")
+    };
+    form
+}
+
+#[test]
+fn failure_is_not_an_empty_list_and_retry_preserves_the_last_good_list() {
+    let mut state = Profiles::new(vec![]);
+    let req = dispatch(&mut state, Action::Reload);
+    local(&mut state, Action::Reload);
+    local(
+        &mut state,
+        Action::Listed(req.serial, Err(ClientError::Unavailable)),
+    );
+    local(&mut state, Action::New);
+    assert!(!state.loaded && state.form.is_none());
+    let req = dispatch(&mut state, Action::Reload);
+    let a = item("a", "原配置", 1);
+    local(&mut state, Action::Listed(req.serial, Ok(vec![a.clone()])));
+    let req = dispatch(&mut state, Action::Reload);
+    local(
+        &mut state,
+        Action::Listed(req.serial, Err(ClientError::Timeout)),
+    );
+    assert!(state.loaded);
+    assert_eq!(state.items, [a]);
+    assert_eq!(state.list_error, Some(ClientError::Timeout));
+}
+
+#[test]
+fn empty_list_create_validates_unicode_and_repeated_clicks_cannot_duplicate_a_write() {
+    let mut state = loaded(vec![]);
+    assert!(state.loaded && state.items.is_empty());
+    local(&mut state, Action::New);
+    let id = draft(&state).id.clone();
+    local(&mut state, Action::New);
+    for invalid in ["  ".into(), "a\0b".into(), "甲".repeat(81)] {
+        local(&mut state, Action::Rename(invalid));
+        local(&mut state, Action::Submit);
+    }
+    let name = "新".repeat(80);
+    local(&mut state, Action::Rename(format!(" {name} ")));
+    let req = dispatch(&mut state, Action::Submit);
+    assert!(matches!(req.call, Call::Write(f) if f.id == id && f.mode == Mode::Create));
+    for ignored in [
+        Action::Submit,
+        Action::Cancel,
+        Action::Rename("B".into()),
+        Action::New,
+        Action::Reload,
+    ] {
+        local(&mut state, ignored);
+    }
+    assert_eq!(draft(&state).name.trim(), name);
+    let saved = item(&id, &name, 1);
+    local(&mut state, Action::Snapshot(req.serial, Ok(saved.clone())));
+    local(&mut state, Action::Submit);
+    assert_eq!(state.items, [saved]);
+    assert!(state.form.is_none());
+    local(&mut state, Action::New);
+    assert_ne!(draft(&state).id, id);
+}
+
+#[test]
+fn stale_node_reference_requires_explicit_repair() {
+    let mut a = item("a", "A", 1);
+    a.proxy = Proxy::Clash("gone".into());
+    let mut state = loaded(vec![a.clone()]);
+    state.nodes.clear();
+    local(&mut state, Action::Edit("a".into()));
+    assert_eq!(draft(&state).proxy, a.proxy);
+    local(&mut state, Action::Submit);
+    local(&mut state, Action::Select(Proxy::Direct));
+    let req = dispatch(&mut state, Action::Submit);
+    assert!(
+        matches!(req.call, Call::Write(f) if f.proxy == Proxy::Direct && f.mode == Mode::Edit(1))
+    );
+}
+
+#[test]
+fn conflict_requires_reread_and_explicit_acceptance_before_writing_a_new_revision() {
+    let mut state = loaded(vec![item("a", "旧", 1)]);
+    let node = Proxy::Clash("demo".into());
+    local(&mut state, Action::Edit("a".into()));
+    local(&mut state, Action::Rename("草稿".into()));
+    local(&mut state, Action::Select(node.clone()));
+    let req = dispatch(&mut state, Action::Submit);
+    local(
+        &mut state,
+        Action::Snapshot(req.serial, Err(ClientError::Conflict)),
+    );
+    local(&mut state, Action::Submit);
+    let first = dispatch(&mut state, Action::Read);
+    local(&mut state, Action::Read);
+    local(
+        &mut state,
+        Action::Snapshot(first.serial, Err(ClientError::Timeout)),
+    );
+    local(&mut state, Action::Submit);
+    let read = dispatch(&mut state, Action::Read);
+    local(
+        &mut state,
+        Action::Snapshot(first.serial, Ok(item("a", "迟到", 7))),
+    );
+    assert!(state.reading());
+    let newer = item("a", "其他窗口", 2);
+    local(&mut state, Action::Snapshot(read.serial, Ok(newer.clone())));
+    assert_eq!(state.items, [newer]);
+    assert_eq!(draft(&state).name, "草稿");
+    assert_eq!(draft(&state).proxy, node);
+    assert_eq!(draft(&state).mode, Mode::Edit(1));
+    assert_eq!(draft(&state).issue, Some(Issue::Review));
+    local(&mut state, Action::Submit);
+    local(&mut state, Action::UseLatest);
+    let write = dispatch(&mut state, Action::Submit);
+    assert!(
+        matches!(write.call, Call::Write(f) if f.mode == Mode::Edit(2) && f.name == "草稿" && f.proxy == node)
+    );
+}
+
+#[test]
+fn old_list_and_write_results_cannot_overwrite_a_draft_or_a_newer_save() {
+    let mut state = loaded(vec![item("a", "A", 1)]);
+    let list = dispatch(&mut state, Action::Reload);
+    local(&mut state, Action::Edit("a".into()));
+    local(&mut state, Action::Rename("B".into()));
+    local(&mut state, Action::Listed(list.serial, Ok(vec![])));
+    assert_eq!(draft(&state).name, "B");
+    let old = dispatch(&mut state, Action::Submit);
+    local(
+        &mut state,
+        Action::Snapshot(old.serial, Err(ClientError::Unavailable)),
+    );
+    let req = dispatch(&mut state, Action::Submit);
+    local(
+        &mut state,
+        Action::Snapshot(old.serial, Ok(item("a", "旧提交", 2))),
+    );
+    assert!(state.busy());
+    let saved = item("a", "B", 2);
+    local(&mut state, Action::Snapshot(req.serial, Ok(saved.clone())));
+    let next = dispatch(&mut state, Action::Reload);
+    local(&mut state, Action::Listed(list.serial, Ok(vec![])));
+    assert!(state.busy());
+    local(
+        &mut state,
+        Action::Listed(next.serial, Ok(vec![item("a", "A", 1)])),
+    );
+    assert_eq!(state.items, [saved]);
+}
+
+#[test]
+fn wrong_id_or_older_version_cannot_replace_a_snapshot() {
+    let a = item("a", "A", 5);
+    let mut state = loaded(vec![a.clone()]);
+    local(&mut state, Action::Edit("a".into()));
+    let req = dispatch(&mut state, Action::Submit);
+    local(
+        &mut state,
+        Action::Snapshot(req.serial, Ok(item("b", "A", 6))),
+    );
+    let req = dispatch(&mut state, Action::Read);
+    local(
+        &mut state,
+        Action::Snapshot(req.serial, Ok(item("a", "A", 3))),
+    );
+    assert_eq!(state.items, [a]);
+    assert_eq!(draft(&state).mode, Mode::Edit(5));
+    local(&mut state, Action::Submit);
+}
+
+#[test]
+fn timeout_and_duplicate_id_check_the_original_id_before_any_manual_retry() {
+    let mut state = loaded(vec![]);
+    local(&mut state, Action::New);
+    local(&mut state, Action::Rename("A".into()));
+    let id = draft(&state).id.clone();
+    let write = dispatch(&mut state, Action::Submit);
+    let read = dispatch(
+        &mut state,
+        Action::Snapshot(write.serial, Err(ClientError::Timeout)),
+    );
+    assert!(matches!(read.call, Call::Get(key) if key == id));
+    local(&mut state, Action::Submit);
+    local(
+        &mut state,
+        Action::Snapshot(read.serial, Err(ClientError::NotFound)),
+    );
+    let retry = dispatch(&mut state, Action::Submit);
+    assert!(matches!(retry.call, Call::Write(f) if f.id == id));
+    let check = dispatch(
+        &mut state,
+        Action::Snapshot(retry.serial, Err(ClientError::AlreadyExists)),
+    );
+    assert!(matches!(check.call, Call::Get(key) if key == id));
+    let saved = item(&id, "A", 1);
+    local(
+        &mut state,
+        Action::Snapshot(check.serial, Ok(saved.clone())),
+    );
+    assert_eq!(state.items, [saved]);
+    assert!(state.form.is_none());
+}
+
+#[test]
+fn lost_update_reply_does_not_implicitly_rebase() {
+    let mut state = loaded(vec![item("a", "A", 1)]);
+    local(&mut state, Action::Edit("a".into()));
+    local(&mut state, Action::Rename("B".into()));
+    let write = dispatch(&mut state, Action::Submit);
+    let read = dispatch(
+        &mut state,
+        Action::Snapshot(write.serial, Err(ClientError::Timeout)),
+    );
+    assert!(matches!(read.call, Call::Get(key) if key == "a"));
+    local(
+        &mut state,
+        Action::Snapshot(read.serial, Ok(item("a", "C", 2))),
+    );
+    local(&mut state, Action::Submit);
+    assert_eq!(draft(&state).name, "B");
+    assert_eq!(draft(&state).mode, Mode::Edit(1));
+}
+
+#[test]
+fn retiring_requires_confirmation_and_only_removes_the_matching_id() {
+    let mut state = loaded(vec![item("a", "重名", 1), item("b", "重名", 1)]);
+    local(&mut state, Action::Retire("a".into()));
+    local(&mut state, Action::Cancel);
+    assert_eq!(state.items.len(), 2);
+    local(&mut state, Action::Retire("a".into()));
+    let write = dispatch(&mut state, Action::Submit);
+    assert!(matches!(write.call, Call::Write(f) if f.mode == Mode::Retire(1) && f.id == "a"));
+    local(
+        &mut state,
+        Action::Snapshot(write.serial, Err(ClientError::Precondition)),
+    );
+    assert_eq!(state.items.len(), 2);
+    let retry = dispatch(&mut state, Action::Submit);
+    let read = dispatch(
+        &mut state,
+        Action::Snapshot(retry.serial, Err(ClientError::Timeout)),
+    );
+    let mut retired = item("a", "重名", 2);
+    retired.phase = Phase::Retired;
+    local(&mut state, Action::Snapshot(read.serial, Ok(retired)));
+    assert_eq!(state.items, [item("b", "重名", 1)]);
+    assert!(state.form.is_none());
+}
+
+#[test]
+fn running_profiles_cannot_be_modified_or_retired() {
+    let mut running = item("a", "A", 2);
+    running.phase = Phase::Running;
+    running.session_id = Some("s".to_owned());
+    let mut state = loaded(vec![running]);
+    local(&mut state, Action::Edit("a".into()));
+    local(&mut state, Action::Retire("a".into()));
+    assert!(state.form.is_none());
+}
+
+#[test]
+fn identical_changes_by_another_window_still_leave_the_conflicting_draft_open() {
+    let mut state = loaded(vec![item("a", "A", 1)]);
+    local(&mut state, Action::Edit("a".into()));
+    local(&mut state, Action::Rename("B".into()));
+    let write = dispatch(&mut state, Action::Submit);
+    local(
+        &mut state,
+        Action::Snapshot(write.serial, Err(ClientError::Conflict)),
+    );
+    let read = dispatch(&mut state, Action::Read);
+    local(
+        &mut state,
+        Action::Snapshot(read.serial, Ok(item("a", "B", 2))),
+    );
+    assert_eq!(draft(&state).mode, Mode::Edit(1));
+    assert_eq!(draft(&state).issue, Some(Issue::Review));
+    local(&mut state, Action::Submit);
+}
+
+#[test]
+fn verification_failure_only_allows_another_read_or_cancel() {
+    let mut state = loaded(vec![item("a", "A", 1)]);
+    local(&mut state, Action::Edit("a".into()));
+    local(&mut state, Action::Rename("B".into()));
+    let write = dispatch(&mut state, Action::Submit);
+    let read = dispatch(
+        &mut state,
+        Action::Snapshot(write.serial, Err(ClientError::Timeout)),
+    );
+    local(
+        &mut state,
+        Action::Snapshot(read.serial, Err(ClientError::Unavailable)),
+    );
+    local(&mut state, Action::Rename("C".into()));
+    local(&mut state, Action::Submit);
+    assert_eq!(draft(&state).name, "B");
+    let retry = dispatch(&mut state, Action::Read);
+    assert!(matches!(retry.call, Call::Get(id) if id == "a"));
+    local(
+        &mut state,
+        Action::Snapshot(retry.serial, Ok(item("a", "B", 2))),
+    );
+    assert!(state.form.is_none());
+    assert_eq!(state.items, [item("a", "B", 2)]);
+}

@@ -1,0 +1,287 @@
+//! The UI only sees owned snapshots and stable errors. Writes are never retried.
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    time::Duration,
+};
+use volo_gen::desktop::browser_profile as wire;
+use volo_grpc::{Code, Request, Response, Status, metadata::AsciiMetadataValue};
+
+/// Allocate once per draft. Keep the ID across timeouts and reconciliation.
+pub fn new_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Profile {
+    pub profile_id: String,
+    pub display_name: String,
+    pub proxy: Proxy,
+    pub revision: i64,
+    pub phase: Phase,
+    pub session_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Proxy {
+    Direct,
+    Clash(String),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Phase {
+    Stopped,
+    Starting,
+    Running,
+    Stopping,
+    Uncertain,
+    Retired,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum ClientError {
+    #[error("invalid profile input")]
+    Invalid,
+    #[error("profile not found")]
+    NotFound,
+    #[error("profile already exists")]
+    AlreadyExists,
+    #[error("profile revision conflict")]
+    Conflict,
+    #[error("profile precondition failed")]
+    Precondition,
+    #[error("management service unavailable")]
+    Unavailable,
+    #[error("invalid management credential")]
+    Unauthenticated,
+    #[error("management permission denied")]
+    PermissionDenied,
+    #[error("operation not implemented")]
+    Unimplemented,
+    #[error("management request timed out")]
+    Timeout,
+    #[error("management request failed")]
+    Internal,
+}
+
+#[derive(Clone)]
+pub struct Client {
+    rpc: wire::BrowserProfileServiceClient,
+    authorization: Option<AsciiMetadataValue>,
+}
+
+impl Client {
+    pub fn new(port: u16, token: String) -> Self {
+        let rpc = wire::BrowserProfileServiceClientBuilder::new("media-desktop-management")
+            .address(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
+            .build();
+        let authorization = if token.is_empty() {
+            None
+        } else {
+            AsciiMetadataValue::from_str(&format!("Bearer {token}"))
+                .ok()
+                .map(|mut value| {
+                    value.set_sensitive(true);
+                    value
+                })
+        };
+        Self { rpc, authorization }
+    }
+
+    fn request<T>(&self, body: T) -> Request<T> {
+        let mut request = Request::new(body);
+        if let Some(value) = &self.authorization {
+            request
+                .metadata_mut()
+                .insert("authorization", value.clone());
+        }
+        request
+    }
+
+    pub async fn create(
+        &self,
+        profile_id: &str,
+        display_name: &str,
+        proxy: Proxy,
+    ) -> Result<Profile, ClientError> {
+        let request = self.request(wire::CreateRequest {
+            profile_id: profile_id.to_owned().into(),
+            display_name: display_name.to_owned().into(),
+            proxy: Some(encode_proxy(proxy)),
+        });
+        decode_profile(call(self.rpc.create(request)).await?)
+    }
+
+    pub async fn get(&self, profile_id: &str) -> Result<Profile, ClientError> {
+        let request = self.request(wire::GetRequest {
+            profile_id: profile_id.to_owned().into(),
+        });
+        decode_profile(call(self.rpc.get(request)).await?)
+    }
+
+    pub async fn list(&self) -> Result<Vec<Profile>, ClientError> {
+        let request = self.request(wire::ListRequest {});
+        call(self.rpc.list(request))
+            .await?
+            .profiles
+            .into_iter()
+            .map(decode_profile)
+            .collect()
+    }
+
+    pub async fn update(
+        &self,
+        profile_id: &str,
+        expected_revision: i64,
+        display_name: &str,
+        proxy: Proxy,
+    ) -> Result<Profile, ClientError> {
+        let request = self.request(wire::UpdateRequest {
+            profile_id: profile_id.to_owned().into(),
+            expected_revision,
+            display_name: display_name.to_owned().into(),
+            proxy: Some(encode_proxy(proxy)),
+        });
+        decode_profile(call(self.rpc.update(request)).await?)
+    }
+
+    pub async fn delete(
+        &self,
+        profile_id: &str,
+        expected_revision: i64,
+    ) -> Result<Profile, ClientError> {
+        let request = self.request(wire::DeleteRequest {
+            profile_id: profile_id.to_owned().into(),
+            expected_revision,
+        });
+        decode_profile(call(self.rpc.delete(request)).await?)
+    }
+
+    pub async fn start(
+        &self,
+        profile_id: &str,
+        expected_revision: i64,
+    ) -> Result<Profile, ClientError> {
+        let request = self.request(wire::StartRequest {
+            profile_id: profile_id.to_owned().into(),
+            expected_revision,
+        });
+        decode_profile(call(self.rpc.start(request)).await?)
+    }
+
+    pub async fn stop(
+        &self,
+        profile_id: &str,
+        expected_revision: i64,
+        session_id: &str,
+    ) -> Result<Profile, ClientError> {
+        let request = self.request(wire::StopRequest {
+            profile_id: profile_id.to_owned().into(),
+            expected_revision,
+            session_id: session_id.to_owned().into(),
+        });
+        decode_profile(call(self.rpc.stop(request)).await?)
+    }
+}
+
+async fn call<T>(rpc: impl Future<Output = Result<Response<T>, Status>>) -> Result<T, ClientError> {
+    tokio::time::timeout(Duration::from_secs(3), rpc)
+        .await
+        .map_err(|_| ClientError::Timeout)?
+        .map(Response::into_inner)
+        .map_err(|status| match status.code() {
+            Code::InvalidArgument => ClientError::Invalid,
+            Code::NotFound => ClientError::NotFound,
+            Code::AlreadyExists => ClientError::AlreadyExists,
+            Code::Aborted => ClientError::Conflict,
+            Code::FailedPrecondition => ClientError::Precondition,
+            Code::Unavailable | Code::Unknown | Code::Cancelled => ClientError::Unavailable,
+            Code::Unauthenticated => ClientError::Unauthenticated,
+            Code::PermissionDenied => ClientError::PermissionDenied,
+            Code::Unimplemented => ClientError::Unimplemented,
+            Code::DeadlineExceeded => ClientError::Timeout,
+            _ => ClientError::Internal,
+        })
+}
+
+fn encode_proxy(proxy: Proxy) -> wire::ProxySelection {
+    match proxy {
+        Proxy::Direct => wire::ProxySelection {
+            mode: wire::ProxyMode::PROXY_MODE_DIRECT,
+            node_ref: Default::default(),
+        },
+        Proxy::Clash(node) => wire::ProxySelection {
+            mode: wire::ProxyMode::PROXY_MODE_CLASH,
+            node_ref: node.into(),
+        },
+    }
+}
+
+fn decode_profile(value: wire::BrowserProfile) -> Result<Profile, ClientError> {
+    let selection = value.proxy.ok_or(ClientError::Internal)?;
+    let proxy = match selection.mode {
+        wire::ProxyMode::PROXY_MODE_DIRECT if selection.node_ref.is_empty() => Proxy::Direct,
+        wire::ProxyMode::PROXY_MODE_CLASH if !selection.node_ref.is_empty() => {
+            Proxy::Clash(selection.node_ref.to_string())
+        }
+        _ => return Err(ClientError::Internal),
+    };
+    let phase = match value.phase {
+        wire::Phase::PHASE_STOPPED => Phase::Stopped,
+        wire::Phase::PHASE_STARTING => Phase::Starting,
+        wire::Phase::PHASE_RUNNING => Phase::Running,
+        wire::Phase::PHASE_STOPPING => Phase::Stopping,
+        wire::Phase::PHASE_UNCERTAIN => Phase::Uncertain,
+        wire::Phase::PHASE_RETIRED => Phase::Retired,
+        _ => return Err(ClientError::Internal),
+    };
+    let session_id = (!value.session_id.is_empty()).then(|| value.session_id.to_string());
+    if session_id.is_some() == matches!(phase, Phase::Stopped | Phase::Retired) {
+        return Err(ClientError::Internal);
+    }
+    Ok(Profile {
+        profile_id: value.profile_id.to_string(),
+        display_name: value.display_name.to_string(),
+        proxy,
+        revision: value.revision,
+        phase,
+        session_id,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn request_debug_redacts_credentials() {
+        let token = "abc9".repeat(16);
+        let client = Client::new(1, token.clone());
+        let request = client.clone().request(wire::ListRequest {});
+        assert!(
+            request
+                .metadata()
+                .get("authorization")
+                .is_some_and(AsciiMetadataValue::is_sensitive)
+        );
+        assert!(!format!("{request:?}").contains(&token));
+        let anonymous = Client::new(1, String::new()).request(wire::ListRequest {});
+        assert!(anonymous.metadata().get("authorization").is_none());
+    }
+
+    #[test]
+    fn malformed_replies_are_not_rendered_as_stopped_or_direct() {
+        let mut reply = wire::BrowserProfile {
+            profile_id: new_id().into(),
+            display_name: "example".into(),
+            revision: 1,
+            phase: wire::Phase::PHASE_STOPPED,
+            ..Default::default()
+        };
+        assert_eq!(decode_profile(reply.clone()), Err(ClientError::Internal));
+        reply.proxy = Some(encode_proxy(Proxy::Direct));
+        reply.phase = wire::Phase::from(99);
+        assert_eq!(decode_profile(reply.clone()), Err(ClientError::Internal));
+        reply.phase = wire::Phase::PHASE_RUNNING;
+        assert_eq!(decode_profile(reply), Err(ClientError::Internal));
+    }
+}

@@ -1,8 +1,12 @@
+mod config;
+mod management;
+
 use health_handler::LocalServer;
 use std::{env, error::Error};
 use tokio::runtime::Builder;
 
-type AppResult = Result<(), Box<dyn Error + Send + Sync>>;
+type AppError = Box<dyn Error + Send + Sync>;
+type AppResult = Result<(), AppError>;
 
 fn main() -> AppResult {
     let args = env::args().skip(1).collect::<Vec<_>>();
@@ -20,10 +24,31 @@ fn main() -> AppResult {
     let result = if smoke {
         runtime.block_on(probe(port))
     } else {
-        desktop_ui::run(port).map_err(Into::into)
+        run_desktop(&runtime, port)
     };
     runtime.block_on(server.shutdown())?;
     result
+}
+
+fn run_desktop(runtime: &tokio::runtime::Runtime, health_port: u16) -> AppResult {
+    let boot = config::data_root()
+        .map_err(AppError::from)
+        .and_then(|root| runtime.block_on(management::start(root)));
+    match boot {
+        Ok(management::Management {
+            server,
+            client,
+            nodes,
+        }) => {
+            let result = desktop_ui::run(health_port, Some(client), nodes);
+            runtime.block_on(server.shutdown())?;
+            result.map_err(Into::into)
+        }
+        Err(error) => {
+            eprintln!("配置管理启动失败，保留本机健康检查。{error}");
+            desktop_ui::run(health_port, None, vec![]).map_err(Into::into)
+        }
+    }
 }
 
 async fn probe(port: u16) -> AppResult {

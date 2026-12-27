@@ -57,13 +57,18 @@ impl Layer {
         }
     }
 
-    pub fn allows_external(self, name: &str) -> bool {
+    pub fn allows_external(self, name: &str, kind: Option<&str>) -> bool {
+        if kind == Some("dev") && name == "tempfile" {
+            return matches!(self, Entry | Dal);
+        }
         match self {
-            Entry => name == "tokio",
+            Entry => matches!(name, "tokio" | "getrandom" | "serde" | "serde_json"),
             Ui => name == "iced",
+            Client if name == "uuid" => true,
             Handler | Client => matches!(name, "tokio" | "volo" | "volo-grpc" | "thiserror"),
             Generated => matches!(name, "volo" | "volo-grpc" | "volo-build" | "pilota"),
-            Workflow | Service | Dal => name == "thiserror",
+            Workflow | Service => name == "thiserror",
+            Dal => matches!(name, "thiserror" | "rusqlite"),
             Domain | Policy | Shared => false,
             Harness => matches!(name, "syn" | "proc-macro2" | "serde" | "serde_json"),
         }
@@ -84,11 +89,28 @@ mod tests {
         for layer in [Service, Workflow, Policy, Domain, Ui] {
             assert!(!layer.allows(Generated));
             assert!(!layer.allows(Dal));
-            assert!(!layer.allows_external("volo-grpc"));
+            assert!(!layer.allows_external("volo-grpc", None));
         }
         assert!(Handler.allows(Generated) && Client.allows(Generated));
         assert!(Service.allows(Domain) && Workflow.allows(Service));
         assert!(!Domain.allows(Shared) && !Ui.allows(Service));
+    }
+
+    #[test]
+    fn sqlite_is_confined_to_storage_and_tempfiles_to_tests() {
+        assert!(Dal.allows_external("rusqlite", None));
+        for layer in [
+            Entry, Ui, Handler, Workflow, Service, Policy, Domain, Client, Shared, Generated,
+            Harness,
+        ] {
+            for kind in [None, Some("dev"), Some("build")] {
+                assert!(!layer.allows_external("rusqlite", kind));
+            }
+        }
+        assert!(Dal.allows_external("tempfile", Some("dev")));
+        assert!(!Dal.allows_external("tempfile", None));
+        assert!(!Domain.allows_external("tempfile", Some("dev")));
+        assert!(!Entry.allows_external("tempfile", Some("build")));
     }
 
     #[test]

@@ -12,3 +12,13 @@ health-handler.workspace = true
 health-client.workspace = true
 tokio.workspace = true
 desktop-ui.workspace = true
+profile-repo.workspace = true
+profile-service.workspace = true
+profile-handler.workspace = true
+profile-client.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

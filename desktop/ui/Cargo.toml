@@ -10,3 +10,4 @@ workspace = true
 [dependencies]
 iced.workspace = true
 health-client.workspace = true
+profile-client.workspace = true
