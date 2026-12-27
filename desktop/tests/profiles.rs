@@ -4,7 +4,7 @@ use std::{fs, path::Path, sync::Arc};
 use profile_client::{Client, ClientError, ExtensionState, Extensions, Phase, Proxy, new_id};
 use profile_handler::ManagementServer;
 use profile_repo::SqliteProfiles;
-use profile_service::ProfileService;
+use profile_service::{Error, ErrorKind, NodeCatalog, ProfileService};
 
 type TestError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -39,6 +39,10 @@ async fn authorization_is_checked_before_all_management_methods() -> Result<(), 
     for token in [String::new(), "e".repeat(64)] {
         let client = Client::new(server.port(), token);
         assert_eq!(client.list().await, Err(ClientError::Unauthenticated));
+        assert_eq!(
+            client.refresh_proxy_nodes().await,
+            Err(ClientError::Unauthenticated)
+        );
         for outcome in [
             client.create(&id, "A", Proxy::Direct).await,
             client.get(&id).await,
@@ -54,6 +58,10 @@ async fn authorization_is_checked_before_all_management_methods() -> Result<(), 
     let probe = Client::new(health.port(), String::new());
     assert_eq!(probe.list().await, Err(ClientError::Unimplemented));
     assert!(valid.list().await?.is_empty());
+    assert_eq!(
+        valid.refresh_proxy_nodes().await?,
+        [("test-node".to_owned(), "test-node".to_owned())]
+    );
     assert_eq!(valid.start(&id, 1).await, Err(ClientError::Unimplemented));
     assert_eq!(
         valid.stop(&id, 1, &new_id()).await,
@@ -192,5 +200,99 @@ async fn extension_combinations_survive_legacy_updates_and_reopen_until_explicit
         assert_eq!(cleared.extension_state, ExtensionState::Off);
         assert_eq!(client.get(id).await?, cleared);
     }
+    server.shutdown().await
+}
+
+#[derive(Default)]
+struct CatalogState {
+    source: Option<Vec<(String, String)>>,
+    active: Option<Vec<(String, String)>>,
+}
+
+#[derive(Default)]
+struct Catalog(std::sync::Mutex<CatalogState>);
+
+impl NodeCatalog for Catalog {
+    fn refresh(&self) -> Result<Vec<(String, String)>, Error> {
+        let mut state = self.0.lock().map_err(|_| ErrorKind::Internal)?;
+        let fresh = state.source.clone().ok_or(ErrorKind::Unavailable)?;
+        state.active = Some(fresh.clone());
+        Ok(fresh)
+    }
+
+    fn keys(&self) -> Result<Vec<String>, Error> {
+        let state = self.0.lock().map_err(|_| ErrorKind::Internal)?;
+        let active = state.active.as_ref().ok_or(ErrorKind::Unavailable)?;
+        Ok(active.iter().map(|(key, _)| key.clone()).collect())
+    }
+}
+
+#[tokio::test]
+async fn refresh_changes_future_choices_without_rewriting_profiles() -> Result<(), TestError> {
+    let tmp = tempfile::tempdir()?;
+    let repo = SqliteProfiles::open(&tmp.path().join("desktop.sqlite3"))?;
+    let catalog = Arc::new(Catalog::default());
+    let service = Arc::new(ProfileService::with_catalog(
+        Arc::new(repo),
+        catalog.clone(),
+    ));
+    let token = format!("{}{}", new_id(), new_id());
+    let server = ManagementServer::start(service.clone(), token.clone()).await?;
+    let client = Client::new(server.port(), token);
+    let id = new_id();
+    let first = ("one".to_owned(), "节点一".to_owned());
+    let second = ("two".to_owned(), "节点二".to_owned());
+    let set_source = |source| -> Result<(), Error> {
+        catalog.0.lock().map_err(|_| ErrorKind::Internal)?.source = source;
+        Ok(())
+    };
+    set_source(Some(vec![first.clone(), second.clone()]))?;
+    let proxy = Proxy::Clash(first.0.clone());
+    assert_eq!(
+        client.create(&id, "A", proxy.clone()).await,
+        Err(ClientError::Unavailable)
+    );
+    let direct = client.create(&new_id(), "B", Proxy::Direct).await?;
+    service.begin_start(&direct.profile_id, direct.revision, &new_id())?;
+    assert_eq!(
+        client.refresh_proxy_nodes().await?,
+        [first.clone(), second.clone()]
+    );
+    let saved = client.create(&id, "A", proxy.clone()).await?;
+    set_source(Some(vec![second.clone(), first.clone()]))?;
+    assert_eq!(client.refresh_proxy_nodes().await?, [second.clone(), first]);
+    set_source(None)?;
+    assert_eq!(
+        client.refresh_proxy_nodes().await,
+        Err(ClientError::Unavailable)
+    );
+    assert_eq!(client.get(&id).await?, saved);
+    let starting = service.begin_start(&id, saved.revision, &new_id())?;
+    let running = service.report(&starting, profile_service::Phase::Running)?;
+    set_source(Some(vec![]))?;
+    assert!(client.refresh_proxy_nodes().await?.is_empty());
+    let current = client.get(&id).await?;
+    assert_eq!(current.phase, Phase::Running);
+    assert_eq!(current.revision, running.revision);
+    assert_eq!(current.proxy, proxy);
+    let stopped = service.report(&running, profile_service::Phase::Stopped)?;
+    let rev = stopped.revision;
+    assert_eq!(
+        service
+            .begin_start(&id, rev, &new_id())
+            .map_err(|e| e.kind()),
+        Err(ErrorKind::Precondition)
+    );
+    assert_eq!(
+        client.update(&id, rev, "A", proxy).await,
+        Err(ClientError::Precondition)
+    );
+    set_source(Some(vec![second.clone()]))?;
+    assert_eq!(
+        client.refresh_proxy_nodes().await?.as_slice(),
+        std::slice::from_ref(&second)
+    );
+    let repaired = client.update(&id, rev, "A", Proxy::Clash(second.0)).await?;
+    assert_eq!(repaired.revision, rev + 1);
     server.shutdown().await
 }

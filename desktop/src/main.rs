@@ -1,5 +1,6 @@
 mod browsers;
 mod catalog;
+mod clash;
 mod config;
 mod management;
 
@@ -42,7 +43,6 @@ fn run_desktop(runtime: &tokio::runtime::Runtime, health_port: u16) -> AppResult
             let result = desktop_ui::run(
                 health_port,
                 Some(app.client.clone()),
-                app.nodes.clone(),
                 Some(app.accounts.clone()),
             );
             runtime.block_on(app.shutdown())?;
@@ -50,7 +50,7 @@ fn run_desktop(runtime: &tokio::runtime::Runtime, health_port: u16) -> AppResult
         }
         Err(error) => {
             eprintln!("配置管理启动失败，保留本机健康检查。{error}");
-            desktop_ui::run(health_port, None, vec![], None).map_err(Into::into)
+            desktop_ui::run(health_port, None, None).map_err(Into::into)
         }
     }
 }

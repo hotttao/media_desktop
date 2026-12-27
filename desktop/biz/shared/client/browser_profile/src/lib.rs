@@ -179,6 +179,16 @@ impl Client {
             .collect()
     }
 
+    pub async fn refresh_proxy_nodes(&self) -> Result<Vec<(String, String)>, ClientError> {
+        let request = self.request(wire::RefreshProxyNodesRequest {});
+        let response = call(self.rpc.refresh_proxy_nodes(request)).await?;
+        Ok(response
+            .nodes
+            .into_iter()
+            .map(|node| (node.node_ref.to_string(), node.display_name.to_string()))
+            .collect())
+    }
+
     pub async fn update(
         &self,
         profile_id: &str,

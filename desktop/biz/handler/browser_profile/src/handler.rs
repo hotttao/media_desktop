@@ -95,6 +95,25 @@ impl wire::BrowserProfileService for Handler {
         .map_err(status)
     }
 
+    async fn refresh_proxy_nodes(
+        &self,
+        _: Request<wire::RefreshProxyNodesRequest>,
+    ) -> Result<Response<wire::RefreshProxyNodesResponse>, Status> {
+        self.execute(|service, _| {
+            let nodes = service
+                .refresh_proxy_nodes()?
+                .into_iter()
+                .map(|(key, name)| wire::ProxyNode {
+                    node_ref: key.into(),
+                    display_name: name.into(),
+                })
+                .collect();
+            Ok(wire::RefreshProxyNodesResponse { nodes })
+        })
+        .await
+        .map_err(status)
+    }
+
     async fn update(
         &self,
         request: Request<wire::UpdateRequest>,

@@ -1,4 +1,4 @@
-//! Read trusted, local configuration at startup. No network requests are made here.
+//! Read trusted, local configuration. No network requests are made here.
 use serde::Deserialize;
 use std::{
     collections::HashSet,
@@ -77,7 +77,7 @@ pub struct Node {
     pub listener: SocketAddr,
 }
 
-/// A missing catalog means direct-only editing. Bad or ambiguous mappings are
+/// The optional manual catalog takes precedence. Bad or ambiguous mappings are
 /// rejected as a whole, so a saved selection can never silently change targets.
 pub fn catalog(root: &Path) -> io::Result<Vec<Node>> {
     let path = root.join("nodes.json");

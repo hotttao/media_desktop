@@ -81,6 +81,9 @@ impl App {
             }
             return self.empty("正在载入浏览器…", "", None);
         }
+        if self.workspace.page == Page::Network && self.current().is_none() {
+            return self.scroll(self.network(None));
+        }
         if profiles.items.is_empty() {
             return self.empty(
                 "添加第一个浏览器",
@@ -187,14 +190,17 @@ impl App {
         } else if let Some(reason) = profiles.browser_error(p) {
             all = all.push(Space::new().height(14)).push(note(reason, RED));
         } else if !profiles.known(&p.proxy) {
-            all = all
-                .push(Space::new().height(14))
-                .push(note("原代理节点已失效，请编辑浏览器选择其他出口。", RED));
+            let warning = if p.phase == Phase::Running {
+                "原节点已不在列表中。本次运行保持原出口，下次启动前请检查代理。"
+            } else {
+                "原节点已不在列表中。请刷新节点或重新选择代理后再启动。"
+            };
+            all = all.push(Space::new().height(14)).push(note(warning, RED));
         }
         all = all.push(Space::new().height(if compact { 20 } else { 32 }));
         let extra = match self.workspace.page {
             Page::Accounts => self.accounts_page(p),
-            Page::Network => self.network(p),
+            Page::Network => self.network(Some(p)),
             _ => self.overview(p),
         };
         all = all.push(extra);
@@ -380,47 +386,98 @@ impl App {
             .into()
     }
 
-    fn network(&self, p: &Profile) -> Ui<'static> {
-        let can = p.phase == Phase::Stopped && !self.profiles.in_flight(&p.profile_id);
-        let edit = profile_action(Action::Edit(p.profile_id.clone()));
-        let choice = |proxy: Proxy, kind: &'static str, value: &str| {
-            let current = p.proxy == proxy;
-            let action =
-                (can && !current).then_some(Message::ChooseProxy(p.profile_id.clone(), proxy));
-            let label = if current {
-                format!("{}  ·  当前使用", cut(value, 20))
-            } else {
-                cut(value, 27)
-            };
-            setting(
-                if current { Glyph::Check } else { Glyph::Globe },
-                kind,
-                label,
-                action,
-            )
-        };
-        let mut nodes = column![choice(Proxy::Direct, "直连", "系统网络")];
-        for (key, name) in &self.profiles.nodes {
-            nodes = nodes
-                .push(line())
-                .push(choice(Proxy::Clash(key.clone()), "Clash", name));
-        }
-        let hint = if !can {
-            "请先关闭浏览器，再更改网络代理。"
-        } else if self.profiles.nodes.is_empty() {
-            "未配置本机节点。要使用 Clash，请在应用数据目录配置 nodes.json 和 mihomo.json，随后重启工作台。"
-        } else {
-            "代理只作用于当前浏览器。打开站点前会检查所选节点。"
-        };
+    fn network(&self, profile: Option<&Profile>) -> Ui<'static> {
+        let editable = profile
+            .filter(|p| p.phase == Phase::Stopped && !self.profiles.in_flight(&p.profile_id));
         let heading = row![
             title("代理设置"),
             space::horizontal(),
-            control("更改代理", can.then_some(edit), ACCENT, false)
+            control(
+                "更改代理",
+                editable.map(|p| profile_action(Action::Edit(p.profile_id.clone()))),
+                ACCENT,
+                false
+            )
         ]
         .align_y(Center);
-        column![heading, section(nodes.into()), note(hint, MUTED)]
-            .spacing(16)
-            .into()
+        let hint = if profile.is_none() {
+            "每分钟刷新一次。选择浏览器后可设置代理。"
+        } else if editable.is_none() {
+            "每分钟刷新一次，不影响当前运行。关闭浏览器后可更改代理。"
+        } else if self.profiles.nodes.is_empty() {
+            "每分钟刷新一次。请检查 Clash Verge 或本机节点配置。"
+        } else {
+            "每分钟刷新一次。选择节点并保存后，下次启动生效。"
+        };
+        let mut page = column![
+            heading,
+            self.profiles.node_refresh().map(profile_action),
+            note(hint, MUTED),
+        ]
+        .spacing(13);
+        let query = self.workspace.node_query.trim().to_lowercase();
+        if self.profiles.nodes.len() > 8 || !self.workspace.node_query.is_empty() {
+            let search = text_input("搜索 Clash 节点", &self.workspace.node_query)
+                .on_input(Message::SearchNodes)
+                .padding([8, 11])
+                .size(14)
+                .style(|_, status| text_input::Style {
+                    background: WHITE.into(),
+                    border: field_border(matches!(status, text_input::Status::Focused { .. })),
+                    icon: MUTED,
+                    placeholder: MUTED,
+                    value: INK,
+                    selection: MINT,
+                });
+            page = page.push(search);
+        }
+        let choice = |proxy: Proxy, value: &str| {
+            let current = profile.is_some_and(|p| p.proxy == proxy);
+            let action = editable
+                .filter(|_| !current)
+                .map(|p| Message::ChooseProxy(p.profile_id.clone(), proxy));
+            let tone = if current { ACCENT } else { MUTED };
+            let mut content = row![
+                glyph(if current { Glyph::Check } else { Glyph::Globe }, 18, tone),
+                text(value.to_owned())
+                    .width(Fill)
+                    .size(14)
+                    .color(if current { ACCENT } else { INK }),
+            ]
+            .spacing(12)
+            .align_y(Center);
+            if current {
+                content = content.push(text("当前选择").size(12).color(ACCENT));
+            } else if action.is_some() {
+                content = content.push(glyph(Glyph::Next, 15, MUTED));
+            }
+            button(content)
+                .width(Fill)
+                .padding([13, 16])
+                .style(soft(if current { MINT } else { WHITE }, 10.))
+                .on_press_maybe(action)
+        };
+        let mut nodes = column![];
+        if query.is_empty() {
+            nodes = nodes.push(choice(Proxy::Direct, "直连"));
+        }
+        let mut found = false;
+        for (key, name) in &self.profiles.nodes {
+            if !query.is_empty() && !name.to_lowercase().contains(&query) {
+                continue;
+            }
+            if found || query.is_empty() {
+                nodes = nodes.push(line());
+            }
+            found = true;
+            nodes = nodes.push(choice(Proxy::Clash(key.clone()), name));
+        }
+        if !found && !query.is_empty() {
+            return page
+                .push(note("没有匹配的节点，请尝试其他名称。", MUTED))
+                .into();
+        }
+        page.push(section(nodes.into())).into()
     }
 
     pub(super) fn info(&self, p: &Profile) -> Ui<'static> {

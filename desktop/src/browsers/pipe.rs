@@ -15,6 +15,7 @@ use std::{
 };
 
 pub(super) struct Chrome {
+    pub(super) route: Option<super::proxy::Active>,
     child: Child,
     writer: ChildStdin,
     replies: Receiver<Value>,
@@ -203,6 +204,7 @@ impl Chrome {
             .spawn(move || read_replies(reader, tx))?;
         Ok(Self {
             child,
+            route: None,
             writer,
             replies,
             sequence: 0,
@@ -212,6 +214,13 @@ impl Chrome {
     }
 
     pub fn exited(&mut self) -> bool {
+        if self.route.as_mut().is_some_and(|r| !r.alive()) {
+            // Never switch to a different proxy after losing an owned listener.
+            self.route.take();
+            if !matches!(self.child.try_wait(), Ok(Some(_))) {
+                let _ = self.call("Browser.close", json!({}), None, Duration::from_secs(1));
+            }
+        }
         matches!(self.child.try_wait(), Ok(Some(_)))
     }
     pub fn extension_state(&self) -> ExtensionState {

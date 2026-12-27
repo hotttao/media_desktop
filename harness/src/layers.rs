@@ -74,6 +74,7 @@ impl Layer {
                     | "getrandom"
                     | "serde"
                     | "serde_json"
+                    | "serde_yaml"
                     | "ring"
                     | "base64"
                     | "chrono"
@@ -115,7 +116,7 @@ mod tests {
         assert!(!Service.allows_external("uuid", None));
         assert!(Entry.allows_external("ring", None));
         assert!(!Domain.allows_external("ring", None));
-        for name in ["base64", "chrono", "uuid", "image"] {
+        for name in ["base64", "chrono", "uuid", "image", "serde_yaml"] {
             assert!(Entry.allows_external(name, None));
             assert!(!Ui.allows_external(name, None));
         }

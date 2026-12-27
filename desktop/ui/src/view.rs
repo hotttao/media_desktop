@@ -8,7 +8,7 @@ use art::{Glyph, glyph, logo, portrait, site_icon};
 
 use super::{
     App, FONT, Message, Status,
-    profiles::{Action, Destination, Form, Issue, Mode, Profiles, error_text},
+    profiles::{Action, Destination, Form, Issue, Mode, NodeStatus, Profiles, error_text},
 };
 use crate::accounts::{Action as AccountAction, Site};
 use iced::{
@@ -120,7 +120,7 @@ struct Choice(Proxy, String);
 
 impl fmt::Display for Choice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.1)
+        f.write_str(&cut(&self.1, 43))
     }
 }
 
@@ -129,6 +129,42 @@ fn ident(id: &str) -> String {
 }
 
 impl Profiles {
+    fn node_refresh(&self) -> Element<'static, Action> {
+        let n = self.nodes.len();
+        let (state, tone) = match self.node_status {
+            NodeStatus::Idle => ("待刷新", MUTED),
+            NodeStatus::Refreshing => ("刷新中…", ACCENT),
+            NodeStatus::Updated => ("已刷新", ACCENT),
+            NodeStatus::Failed if n == 0 => ("刷新失败，请重试", RED),
+            NodeStatus::Failed => ("刷新失败，保留上次列表", RED),
+        };
+        let action = (self.node_status != NodeStatus::Refreshing).then_some(Action::RefreshNodes);
+        row![
+            text(format!("Clash · {n} 个节点")).size(13).color(INK),
+            text(state).size(12).color(tone).width(Fill),
+            button(
+                row![
+                    glyph(
+                        Glyph::Refresh,
+                        14,
+                        if action.is_some() { ACCENT } else { MUTED }
+                    ),
+                    text("刷新节点")
+                        .size(13)
+                        .color(if action.is_some() { ACCENT } else { MUTED })
+                ]
+                .spacing(6)
+                .align_y(Center)
+            )
+            .style(soft(MINT, 7.))
+            .padding([6, 10])
+            .on_press_maybe(action),
+        ]
+        .align_y(Center)
+        .spacing(10)
+        .into()
+    }
+
     fn output(&self, proxy: &Proxy) -> String {
         match proxy {
             Proxy::Direct => "直连".to_owned(),
@@ -315,14 +351,19 @@ impl Profiles {
                     .style(|_| panel(color!(0xf6f7f7), 5.)),
             );
         }
+        fields = fields.push(self.node_refresh());
         if !self.known(&form.proxy) {
             fields = fields.push(
                 text("原节点已失效，请重新选择网络代理。")
                     .size(13)
                     .color(RED),
             );
-        } else if self.nodes.is_empty() {
-            fields = fields.push(text("未配置 Clash 节点，默认直连。").size(13).color(MUTED));
+        } else if self.nodes.is_empty() && self.node_status == NodeStatus::Updated {
+            fields = fields.push(
+                text("未发现节点，请检查 Clash Verge 配置后刷新。")
+                    .size(13)
+                    .color(MUTED),
+            );
         }
         fields.into()
     }

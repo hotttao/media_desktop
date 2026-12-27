@@ -14,7 +14,6 @@ pub struct Management {
     stop: tokio::sync::oneshot::Sender<()>,
     watcher: tokio::task::JoinHandle<()>,
     pub client: Client,
-    pub nodes: Vec<(String, String)>,
 }
 
 impl Management {
@@ -31,28 +30,21 @@ impl Management {
 mod tests;
 
 pub async fn start(root: PathBuf) -> Result<Management, AppError> {
-    let (service, nodes, driver, accounts) =
+    let (service, driver, accounts) =
         tokio::task::spawn_blocking(move || -> Result<_, AppError> {
             let db = config::prepare(&root)?;
             let repository = SqliteProfiles::open(&db)?;
-            let nodes = config::catalog(&root).unwrap_or_else(|_| {
-                eprintln!(
-                    "无法读取 nodes.json，请检查节点键、名称和本机监听地址。已停用代理选项。"
-                );
-                Vec::new()
-            });
-            let labels: Vec<_> = nodes
-                .iter()
-                .map(|n| (n.node_ref.clone(), n.name.clone()))
-                .collect();
-            let keys = nodes.iter().map(|n| n.node_ref.clone()).collect();
-            let service = Arc::new(ProfileService::new(Arc::new(repository), keys));
+            let nodes = Arc::new(crate::clash::Directory::new(root.clone()));
+            let service = Arc::new(ProfileService::with_catalog(
+                Arc::new(repository),
+                nodes.clone(),
+            ));
             let driver = Arc::new(Browsers::new(root, nodes, service.clone()));
             let accounts = Arc::new(Verification::new(
                 Arc::new(SqliteAccounts::open(&db)?),
                 driver.clone(),
             ));
-            Ok((service, labels, driver, accounts))
+            Ok((service, driver, accounts))
         })
         .await??;
 
@@ -93,6 +85,5 @@ pub async fn start(root: PathBuf) -> Result<Management, AppError> {
         accounts,
         stop,
         watcher,
-        nodes,
     })
 }

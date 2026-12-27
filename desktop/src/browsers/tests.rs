@@ -61,7 +61,11 @@ fn orphaned_sessions_require_both_locks_to_be_free() -> Result<(), crate::AppErr
     service.create(&id, "Demo", Proxy::Direct)?;
     let claim = Claim::acquire(&root, &id)?;
     let pending = service.begin_start(&id, 1, &sid)?;
-    let driver = Arc::new(Browsers::new(root, vec![], service.clone()));
+    let driver = Arc::new(Browsers::new(
+        root.clone(),
+        Arc::new(Directory::new(root)),
+        service.clone(),
+    ));
     let workflow = browser_lifecycle::Lifecycle::new(service.clone(), driver);
     workflow.tick();
     assert_eq!(service.get(&id)?, pending);
@@ -93,6 +97,7 @@ async fn no_browser_launch_on_unverified_proxy_and_no_arbitrary_navigation()
     let app = crate::management::start(root.clone()).await?;
     let id = profile_client::new_id();
     let client = &app.client;
+    client.refresh_proxy_nodes().await?;
     client
         .create(&id, "测试", profile_client::Proxy::Clash("proxy".into()))
         .await?;

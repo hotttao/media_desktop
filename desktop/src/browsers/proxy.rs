@@ -12,8 +12,27 @@ use std::{
     time::Duration,
 };
 
-pub(super) fn verified(root: &Path, node: &Node, site: Site) -> bool {
-    verify(root, node, site).unwrap_or(false)
+mod isolated;
+pub(super) struct Active {
+    pub listener: SocketAddr,
+    core: Option<isolated::Core>,
+}
+
+impl Active {
+    pub fn alive(&mut self) -> bool {
+        self.core.as_mut().is_none_or(|p| p.alive())
+    }
+}
+
+pub(super) fn connect(root: &Path, route: crate::clash::Route, site: Site) -> io::Result<Active> {
+    match route {
+        crate::clash::Route::Listener(node) if verify(root, &node, site)? => Ok(Active {
+            listener: node.listener,
+            core: None,
+        }),
+        crate::clash::Route::Managed { core, proxy } => isolated::start(root, &core, proxy, site),
+        _ => Err(io::Error::other("unverified route")),
+    }
 }
 
 fn verify(root: &Path, node: &Node, site: Site) -> io::Result<bool> {
@@ -41,7 +60,11 @@ fn verify(root: &Path, node: &Node, site: Site) -> io::Result<bool> {
     {
         return Ok(false);
     }
-    let timeout = Duration::from_secs(3);
+    probe_chain(node, site, address, &secret)
+}
+
+fn probe_chain(node: &Node, site: Site, address: SocketAddr, secret: &str) -> io::Result<bool> {
+    let timeout = Duration::from_secs(4);
     let mut probe = TcpStream::connect_timeout(&node.listener, timeout)?;
     probe.set_read_timeout(Some(timeout))?;
     probe.set_write_timeout(Some(timeout))?;

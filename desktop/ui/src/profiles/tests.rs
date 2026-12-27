@@ -616,3 +616,87 @@ fn new_extension_browser_is_a_separate_opt_in_draft() {
     local(&mut state, Action::New);
     assert_eq!(draft(&state).extensions, Extensions::default());
 }
+
+#[test]
+fn node_refresh_coalesces_and_retains_last_success_until_a_real_empty_result() {
+    let mut state = Profiles::new(vec![]);
+    let profiles = dispatch(&mut state, Action::Reload);
+    let initial = dispatch(&mut state, Action::RefreshNodes);
+    assert!(matches!(initial.call, Call::RefreshNodes));
+    local(&mut state, Action::RefreshNodes);
+    assert_eq!(state.node_status, NodeStatus::Refreshing);
+    let nodes = vec![("a".into(), "甲".into()), ("b".into(), "乙".into())];
+    local(&mut state, Action::Nodes(initial.serial, Ok(nodes.clone())));
+    local(&mut state, Action::Listed(profiles.serial, Ok(vec![])));
+    assert!(state.loaded);
+    let second = dispatch(&mut state, Action::RefreshNodes);
+    local(&mut state, Action::Nodes(initial.serial, Ok(vec![])));
+    assert_eq!(state.node_status, NodeStatus::Refreshing);
+    local(
+        &mut state,
+        Action::Nodes(second.serial, Err(ClientError::Timeout)),
+    );
+    assert_eq!(state.node_status, NodeStatus::Failed);
+    assert_eq!(state.nodes, nodes);
+    assert!(state.list_error.is_none());
+    let third = dispatch(&mut state, Action::RefreshNodes);
+    local(&mut state, Action::Nodes(third.serial, Ok(vec![])));
+    assert_eq!(state.node_status, NodeStatus::Updated);
+    assert!(state.nodes.is_empty());
+}
+
+#[test]
+fn refresh_during_edit_keeps_unknown_reference_and_does_not_cancel_writes() {
+    let mut profile = item("a", "A", 4);
+    profile.proxy = Proxy::Clash("demo".into());
+    let mut state = loaded(vec![profile.clone()]);
+    local(&mut state, Action::Edit("a".into()));
+    local(&mut state, Action::Rename("草稿".into()));
+    let first = dispatch(&mut state, Action::RefreshNodes);
+    assert!(state.can_submit(draft(&state)));
+    local(
+        &mut state,
+        Action::Nodes(first.serial, Ok(vec![("other".into(), "演示节点".into())])),
+    );
+    assert_eq!(draft(&state).proxy, profile.proxy);
+    assert_eq!(draft(&state).name, "草稿");
+    local(&mut state, Action::Submit);
+    assert!(!state.can_open(&profile));
+    let second = dispatch(&mut state, Action::RefreshNodes);
+    local(
+        &mut state,
+        Action::Nodes(
+            second.serial,
+            Ok(vec![
+                ("other".into(), "演示节点".into()),
+                ("demo".into(), "新名称".into()),
+            ]),
+        ),
+    );
+    let write = dispatch(&mut state, Action::Submit);
+    assert!(matches!(write.call, Call::Write(f) if f.proxy == profile.proxy));
+    let third = dispatch(&mut state, Action::RefreshNodes);
+    local(&mut state, Action::Nodes(third.serial, Ok(vec![])));
+    assert!(state.busy());
+    profile.display_name = "草稿".into();
+    profile.revision += 1;
+    local(
+        &mut state,
+        Action::Snapshot(write.serial, Ok(profile.clone())),
+    );
+    assert!(state.form.is_none());
+    assert_eq!(state.items, [profile]);
+}
+
+#[test]
+fn removal_from_catalog_leaves_the_running_browser_and_session_alone() {
+    let mut running = active("a", Phase::Running, 6);
+    running.proxy = Proxy::Clash("demo".into());
+    let mut state = loaded(vec![running.clone()]);
+    let refresh = dispatch(&mut state, Action::RefreshNodes);
+    local(&mut state, Action::Nodes(refresh.serial, Ok(vec![])));
+    assert!(!state.known(&running.proxy));
+    assert!(state.can_open(&running));
+    assert!(state.can_close(&running));
+    assert_eq!(state.items, [running]);
+}

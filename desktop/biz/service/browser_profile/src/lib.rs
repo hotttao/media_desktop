@@ -5,15 +5,55 @@ pub use profile_domain::{
     Error, ErrorKind, Extensions, Phase, Profile, Proxy, Repository, validate_node_ref,
 };
 
+/// Local proxy discovery owns the last successful snapshot. Failed refreshes must retain it.
+pub trait NodeCatalog: Send + Sync {
+    /// Only stable references and display names may leave the catalog.
+    fn refresh(&self) -> Result<Vec<(String, String)>, Error>;
+    fn keys(&self) -> Result<Vec<String>, Error>;
+}
+
+struct FixedNodes(Vec<String>);
+
+impl NodeCatalog for FixedNodes {
+    fn refresh(&self) -> Result<Vec<(String, String)>, Error> {
+        Ok(self
+            .0
+            .iter()
+            .map(|key| (key.clone(), key.clone()))
+            .collect())
+    }
+
+    fn keys(&self) -> Result<Vec<String>, Error> {
+        Ok(self.0.clone())
+    }
+}
+
 #[derive(Clone)]
 pub struct ProfileService {
     repo: Arc<dyn Repository>,
-    nodes: Vec<String>,
+    catalog: Arc<dyn NodeCatalog>,
 }
 
 impl ProfileService {
     pub fn new(repo: Arc<dyn Repository>, nodes: Vec<String>) -> Self {
-        Self { repo, nodes }
+        Self::with_catalog(repo, Arc::new(FixedNodes(nodes)))
+    }
+
+    pub fn with_catalog(repo: Arc<dyn Repository>, catalog: Arc<dyn NodeCatalog>) -> Self {
+        Self { repo, catalog }
+    }
+
+    pub fn refresh_proxy_nodes(&self) -> Result<Vec<(String, String)>, Error> {
+        self.catalog.refresh()
+    }
+
+    fn settings(&self, name: &str, proxy: Proxy) -> Result<Settings, Error> {
+        // A broken catalog must not block direct connections or repairs.
+        let keys = match &proxy {
+            Proxy::Direct => Vec::new(),
+            Proxy::Clash(_) => self.catalog.keys()?,
+        };
+        Settings::new(name, proxy, &keys)
     }
 
     pub fn create(&self, id: &str, name: &str, proxy: Proxy) -> Result<Profile, Error> {
@@ -27,7 +67,7 @@ impl ProfileService {
         proxy: Proxy,
         extensions: Extensions,
     ) -> Result<Profile, Error> {
-        let settings = Settings::new(name, proxy, &self.nodes)?.with_extensions(extensions);
+        let settings = self.settings(name, proxy)?.with_extensions(extensions);
         let profile = Profile::new(id, settings)?;
         self.repo.insert(&profile)?;
         Ok(profile)
@@ -61,7 +101,7 @@ impl ProfileService {
         extensions: Option<Extensions>,
     ) -> Result<Profile, Error> {
         validate_target(id, expected)?;
-        let mut settings = Settings::new(name, proxy, &self.nodes)?;
+        let mut settings = self.settings(name, proxy)?;
         if let Some(selected) = extensions {
             settings = settings.with_extensions(selected);
         }
@@ -79,7 +119,7 @@ impl ProfileService {
         current.check_write(expected)?;
         // Changing the proxy also changes the revision checked inside the write transaction.
         if let Proxy::Clash(node) = current.proxy
-            && !self.nodes.contains(&node)
+            && !self.catalog.keys()?.contains(&node)
         {
             return Err(ErrorKind::Precondition.into());
         }

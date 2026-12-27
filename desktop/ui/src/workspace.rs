@@ -27,6 +27,7 @@ pub(super) struct Workspace {
     pub page: Page,
     pub selected: Option<String>,
     pub query: String,
+    pub node_query: String,
     pub running_only: bool,
     pub collapsed: bool,
     pub info: bool,

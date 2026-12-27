@@ -28,6 +28,8 @@ impl Destination {
 pub(super) enum Action {
     Reload,
     Poll,
+    RefreshNodes,
+    Nodes(u64, Result<Vec<(String, String)>, ClientError>),
     Accounts(accounts::Action),
     Browser(String, i64, Option<Destination>),
     Outcome(String, u64, Result<Profile, ClientError>),
@@ -103,7 +105,16 @@ impl Form {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NodeStatus {
+    Idle,
+    Refreshing,
+    Updated,
+    Failed,
+}
+
 enum Call {
+    RefreshNodes,
     List,
     Browser(Profile, Option<Destination>),
     Check(String),
@@ -131,6 +142,9 @@ impl Request {
             Call::Check(id) => {
                 let result = client.get(&id).await;
                 return Action::Outcome(id, self.serial, result);
+            }
+            Call::RefreshNodes => {
+                return Action::Nodes(self.serial, client.refresh_proxy_nodes().await);
             }
             Call::List => return Action::Listed(self.serial, client.list().await),
             Call::Get(id) => client.get(&id).await,
@@ -172,6 +186,8 @@ pub(super) struct Profiles {
     browser_serial: u64,
     browsers: HashMap<String, browser::Flight>,
     pub nodes: Vec<(String, String)>,
+    pub node_status: NodeStatus,
+    node_serial: u64,
     pub form: Option<Form>,
     pub loaded: bool,
     pub list_error: Option<ClientError>,
@@ -184,6 +200,8 @@ impl Profiles {
     pub fn new(nodes: Vec<(String, String)>) -> Self {
         Self {
             nodes,
+            node_status: NodeStatus::Idle,
+            node_serial: 0,
             items: Vec::new(),
             accounts: None,
             browser_errors: HashMap::new(),
@@ -231,6 +249,14 @@ impl Profiles {
     // invalidate background lists, never the editor's request serial.
     fn begin(&mut self, call: Call) -> Request {
         let pending = match call {
+            Call::RefreshNodes => {
+                self.node_serial += 1;
+                self.node_status = NodeStatus::Refreshing;
+                return Request {
+                    serial: self.node_serial,
+                    call,
+                };
+            }
             Call::List => Pending::List,
             Call::Get(_) => Pending::Read,
             Call::Write(_) => Pending::Write,
@@ -255,6 +281,22 @@ impl Profiles {
 
     pub fn update(&mut self, action: Action) -> Option<Request> {
         match action {
+            // The catalog may refresh during a profile write or browser operation.
+            // It never changes the proxy selected in a draft or saved profile.
+            Action::RefreshNodes if self.node_status != NodeStatus::Refreshing => {
+                return Some(self.begin(Call::RefreshNodes));
+            }
+            Action::Nodes(serial, result)
+                if serial == self.node_serial && self.node_status == NodeStatus::Refreshing =>
+            {
+                self.node_status = match result {
+                    Ok(nodes) => {
+                        self.nodes = nodes;
+                        NodeStatus::Updated
+                    }
+                    Err(_) => NodeStatus::Failed,
+                };
+            }
             Action::Browser(id, revision, site) => return self.browser(id, revision, site),
             Action::Outcome(id, serial, result) => return self.outcome(id, serial, result),
             Action::Poll if self.poll_seconds().is_some() && self.can_reload() => {

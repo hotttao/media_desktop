@@ -14,6 +14,7 @@ service BrowserProfileService {
   rpc Start(StartRequest) returns (BrowserProfile);
   rpc OpenSite(OpenSiteRequest) returns (BrowserProfile);
   rpc Stop(StopRequest) returns (BrowserProfile);
+  rpc RefreshProxyNodes(RefreshProxyNodesRequest) returns (RefreshProxyNodesResponse);
 }
 
 enum ProxyMode {
@@ -26,6 +27,19 @@ message ProxySelection {
   ProxyMode mode = 1;
   // Non-secret key in the local listener catalog. Required only for CLASH.
   string node_ref = 2;
+}
+
+// Local catalog only. Do not expose addresses, credentials or controller configuration.
+message ProxyNode {
+  string node_ref = 1;
+  string display_name = 2;
+}
+
+message RefreshProxyNodesRequest {}
+
+message RefreshProxyNodesResponse {
+  // An empty catalog is a successful refresh.
+  repeated ProxyNode nodes = 1;
 }
 
 enum Phase {

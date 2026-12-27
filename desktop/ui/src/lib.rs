@@ -14,7 +14,6 @@ use std::time::Duration;
 pub fn run(
     health_port: u16,
     management: Option<Client>,
-    nodes: Vec<(String, String)>,
     accounts: Option<account_client::Client>,
 ) -> iced::Result {
     iced::application(
@@ -22,7 +21,7 @@ pub fn run(
             App::start(
                 health_port,
                 management.clone(),
-                nodes.clone(),
+                Vec::new(),
                 accounts.clone(),
             )
         },
@@ -70,6 +69,7 @@ enum Message {
     Navigate(Page),
     Select(String),
     Search(String),
+    SearchNodes(String),
     ResetSearch,
     RunningOnly,
     ChooseProxy(String, profile_client::Proxy),
@@ -103,7 +103,8 @@ impl App {
             app.profiles.accounts = Some(accounts::Accounts::default());
         }
         let list = app.update(Message::Profiles(Action::Reload));
-        (app, Task::batch([Self::probe(port), list]))
+        let refresh = app.update(Message::Profiles(Action::RefreshNodes));
+        (app, Task::batch([Self::probe(port), list, refresh]))
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -113,9 +114,15 @@ impl App {
             }
             None => Subscription::none(),
         };
+        let nodes = if self.management.is_some() {
+            time::every(Duration::from_secs(60)).map(|_| Message::Profiles(Action::RefreshNodes))
+        } else {
+            Subscription::none()
+        };
         use iced::keyboard::{self, Key, key::Named};
         Subscription::batch([
             polling,
+            nodes,
             window::resize_events().map(|(_, s)| Message::Resize(s.width)),
             iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -207,6 +214,7 @@ impl App {
                     }
                 }
             }
+            Message::SearchNodes(q) => self.workspace.node_query = q,
             Message::Search(q) => {
                 self.workspace.query = q;
                 self.workspace.reconcile(&self.profiles.items);

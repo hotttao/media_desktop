@@ -8,7 +8,7 @@ mod site;
 #[cfg(test)]
 mod tests;
 
-use crate::config::Node;
+use crate::clash::Directory;
 use account_verification::{Observation, SiteObserver};
 use browser_lifecycle::{BrowserDriver, ExtensionState, RunState};
 use claim::Claim;
@@ -38,13 +38,13 @@ struct Session {
 
 pub struct Browsers {
     root: PathBuf,
-    nodes: Vec<Node>,
+    nodes: Arc<Directory>,
     service: Arc<ProfileService>,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
 }
 
 impl Browsers {
-    pub fn new(root: PathBuf, nodes: Vec<Node>, service: Arc<ProfileService>) -> Self {
+    pub fn new(root: PathBuf, nodes: Arc<Directory>, service: Arc<ProfileService>) -> Self {
         Self {
             root,
             nodes,
@@ -152,21 +152,21 @@ impl BrowserDriver for Browsers {
         let Some(site) = Site::from_key(key) else {
             return RunState::Stopped;
         };
-        let proxy = match &p.proxy {
+        let route = match &p.proxy {
             Proxy::Direct => None,
             Proxy::Clash(key) => {
-                let active = self
+                let Ok(active) = self
                     .nodes
-                    .iter()
-                    .find(|n| &n.node_ref == key)
-                    .filter(|node| proxy::verified(&self.root, node, site));
-                let Some(node) = active else {
+                    .resolve(key)
+                    .and_then(|candidate| proxy::connect(&self.root, candidate, site))
+                else {
                     eprintln!("浏览器 {} 的代理出口未通过核对，已中止启动", p.profile_id);
                     return RunState::Stopped;
                 };
-                Some(node.listener)
+                Some(active)
             }
         };
+        let proxy = route.as_ref().map(|r| r.listener);
         if !self
             .service
             .get(&p.profile_id)
@@ -176,6 +176,7 @@ impl BrowserDriver for Browsers {
         }
         match Chrome::launch(&session.claim.dir, proxy, site.url(), p) {
             Ok(mut chrome) => {
+                chrome.route = route;
                 // Chromium may replace an internal startup URL with its new-tab page.
                 let ready = chrome.ready() && (key != "extensions" || chrome.open(site));
                 if !ready {
