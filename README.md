@@ -5,10 +5,11 @@
 [领域地图](docs/ddd/CONTEXT-MAP.md) · [对象与职责](docs/ddd/desktop/BOUNDARY.md) · [业务术语](docs/ddd/desktop/CONTEXT.md)
 
 现在可以启动中文窗口，看到本机服务版本、监听地址和 RPC 往返时间。点击「重新检测」会发起一次新请求。关闭窗口时同步停止本机服务。当前版本不读取 Chrome 用户资料、不连接 Clash 或外部网站，也不领取工作流任务。
+新增的业务 IDL 与本地 SQLite 定义用于评审和契约测试。管理接口未注册，程序不会自动建库。
 
 ## 启动
 
-在 Linux 上准备 [Rustup](https://rust-lang.org/tools/install/)、C 链接器、Make、Git 和 Python 3。使用当前 stable 工具链，包含 rustfmt 和 Clippy。图形模式还需要 X11 或 Wayland 会话和中文字体。本机验证使用 Debian、Rust 1.101.0、X11 与 Noto Sans CJK。
+在 Linux 上准备 [Rustup](https://rust-lang.org/tools/install/)、C 链接器、Make、Git 和 Python 3（测试使用其标准库中的 SQLite 3.37 或更新版本）。使用当前 stable 工具链，包含 rustfmt 和 Clippy。图形模式还需要 X11 或 Wayland 会话和中文字体。本机验证使用 Debian、Rust 1.101.0、X11 与 Noto Sans CJK。
 
 ```sh
 make install-hooks

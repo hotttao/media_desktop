@@ -1,0 +1,90 @@
+syntax = "proto3";
+
+package desktop.browser_profile;
+option go_package = "desktop/browser_profile";
+
+// Local management contract only. Do not register on the public health listener.
+// The authenticated UI supplies opaque IDs, never filesystem paths or launch flags.
+service BrowserProfileService {
+  rpc Create(CreateRequest) returns (BrowserProfile);
+  rpc Get(GetRequest) returns (BrowserProfile);
+  rpc List(ListRequest) returns (ListResponse);
+  rpc Update(UpdateRequest) returns (BrowserProfile);
+  rpc Delete(DeleteRequest) returns (BrowserProfile);
+  rpc Start(StartRequest) returns (BrowserProfile);
+  rpc Stop(StopRequest) returns (BrowserProfile);
+}
+
+enum ProxyMode {
+  PROXY_MODE_UNSPECIFIED = 0;
+  PROXY_MODE_DIRECT = 1;
+  PROXY_MODE_CLASH = 2;
+}
+
+message ProxySelection {
+  ProxyMode mode = 1;
+  // Non-secret key in the local listener catalog. Required only for CLASH.
+  string node_ref = 2;
+}
+
+enum Phase {
+  PHASE_UNSPECIFIED = 0;
+  PHASE_STOPPED = 1;
+  PHASE_STARTING = 2;
+  PHASE_RUNNING = 3;
+  PHASE_STOPPING = 4;
+  PHASE_UNCERTAIN = 5;
+  PHASE_RETIRED = 6;
+}
+
+message BrowserProfile {
+  string profile_id = 1;
+  string display_name = 2;
+  ProxySelection proxy = 3;
+  int64 revision = 4;
+  Phase phase = 5;
+  // Empty only when STOPPED or RETIRED.
+  string session_id = 6;
+}
+
+message CreateRequest {
+  // New 32-character lowercase hexadecimal ID, reused on retry.
+  string profile_id = 1;
+  string display_name = 2;
+  ProxySelection proxy = 3;
+}
+
+message GetRequest {
+  string profile_id = 1;
+}
+
+message ListRequest {}
+
+message ListResponse {
+  repeated BrowserProfile profiles = 1;
+}
+
+// Replaces both editable fields while stopped.
+message UpdateRequest {
+  string profile_id = 1;
+  int64 expected_revision = 2;
+  string display_name = 3;
+  ProxySelection proxy = 4;
+}
+
+// Retires the ID. Does not erase any on-disk data.
+message DeleteRequest {
+  string profile_id = 1;
+  int64 expected_revision = 2;
+}
+
+message StartRequest {
+  string profile_id = 1;
+  int64 expected_revision = 2;
+}
+
+message StopRequest {
+  string profile_id = 1;
+  int64 expected_revision = 2;
+  string session_id = 3;
+}

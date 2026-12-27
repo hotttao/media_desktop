@@ -1,6 +1,6 @@
 # 测试与提交
 
-`make check` 在当前工作区依次执行 rustfmt 校验、架构规则、Clippy 和工作区测试。可用 `cargo test --locked -p health-service` 聚焦单个 crate。界面状态测试只驱动消息，领域和应用测试通过传入的时钟、存储和站点替身控制结果，避免依赖真实时间、全局可变状态和外部网络。
+`make check` 在当前工作区依次执行内存 SQLite 约束测试、rustfmt 校验、架构规则、Clippy 和工作区测试。可用 `cargo test --locked -p health-service` 聚焦单个 crate。界面状态测试只驱动消息，领域和应用测试通过传入的时钟、存储和站点替身控制结果，避免依赖真实时间、全局可变状态和外部网络。
 
 `make smoke` 使用独立的回环随机端口验证一次完整调用，不启动窗口。集成测试应覆盖未知服务、服务停止及重试。人工验收 `make run` 时，检查中文、初始状态、重新检测和关闭后进程退出。
 

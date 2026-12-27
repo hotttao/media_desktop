@@ -2,6 +2,8 @@
 
 [领域地图](../CONTEXT-MAP.md) · [业务术语](CONTEXT.md) · [需求与验收依据](../../../../media_infra/docs/spec/0013_desktop-browser-worker.md)
 
+[浏览器配置](domain/0001-browser-profile/browser-profile.md) · [运行与恢复](workflow/0001-browser-lifecycle/browser-lifecycle.md)
+
 ## 对象归属
 
 | 业务问题 | 本机对象 | 事实与限制 |

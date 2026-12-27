@@ -46,7 +46,7 @@ if __name__ == "__main__":
     try:
         names = git("diff", "--cached", "--name-only", "--no-renames", "-z")
         paths = {Path(os.fsdecode(p)) for p in names.split(b"\0") if p}
-        if any(p.suffix in {".rs", ".toml", ".proto"} or p.name in {"Cargo.lock", "Makefile"}
+        if any(p.suffix in {".rs", ".toml", ".proto", ".sql"} or p.name in {"Cargo.lock", "Makefile"}
                or p.parts[0] == "harness" for p in paths):
             check(paths)
     except (OSError, subprocess.CalledProcessError) as error:

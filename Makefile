@@ -25,6 +25,7 @@ smoke:
 	cargo run --locked -p media-desktop -- --smoke
 
 check:
+	python3 -I -B -m unittest discover -s harness/tests
 	cargo fmt --all -- --check
 	cargo run --locked -p archcheck
 	cargo clippy --locked --workspace --all-targets -- -D warnings
