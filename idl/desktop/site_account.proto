@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package desktop.site_account;
+option go_package = "desktop/site_account";
+
+// Authenticated local UI only. Site keys select built-in adapters, never URLs.
+service SiteAccountService {
+  rpc Inspect(InspectRequest) returns (Candidate);
+  rpc Bind(BindRequest) returns (SiteAccount);
+  rpc Get(GetRequest) returns (SiteAccount);
+  rpc List(ListRequest) returns (ListResponse);
+  rpc Verify(VerifyRequest) returns (SiteAccount);
+  rpc Unbind(UnbindRequest) returns (SiteAccount);
+}
+
+message InspectRequest {
+  string profile_id = 1;
+  string session_id = 2;
+  string site_key = 3;
+}
+
+message Candidate {
+  // Temporary reference to the identity just observed, scoped to this UI and session.
+  string observation_ref = 1;
+  string masked_label = 2;
+}
+
+message BindRequest {
+  string account_id = 1;
+  string observation_ref = 2;
+}
+
+enum Observation {
+  OBSERVATION_UNSPECIFIED = 0;
+  OBSERVATION_MATCHED = 1;
+  OBSERVATION_SIGNED_OUT = 2;
+  OBSERVATION_MISMATCH = 3;
+  OBSERVATION_UNKNOWN = 4;
+}
+
+message SiteAccount {
+  string account_id = 1;
+  string profile_id = 2;
+  string site_key = 3;
+  int64 revision = 4;
+  bool revoked = 5;
+  // Historical observation. Never sufficient to authorize a submission.
+  string observed_session_id = 6;
+  Observation last_observation = 7;
+  int64 observed_at_ms = 8;
+}
+
+message GetRequest {
+  string account_id = 1;
+}
+
+message ListRequest {
+  string profile_id = 1;
+}
+
+message ListResponse {
+  repeated SiteAccount accounts = 1;
+}
+
+message VerifyRequest {
+  string account_id = 1;
+  int64 expected_revision = 2;
+  string session_id = 3;
+}
+
+message UnbindRequest {
+  string account_id = 1;
+  int64 expected_revision = 2;
+}
