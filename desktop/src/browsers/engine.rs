@@ -123,7 +123,7 @@ impl Engine {
     }
 }
 
-fn read_marker(marker: &Path) -> io::Result<Option<bool>> {
+pub(super) fn read_marker(marker: &Path) -> io::Result<Option<bool>> {
     match marker.symlink_metadata() {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),

@@ -78,6 +78,23 @@ impl Session {
 }
 
 impl BrowserDriver for Browsers {
+    fn engine(&self, profile: &Profile) -> browser_lifecycle::BrowserEngine {
+        use browser_lifecycle::BrowserEngine;
+        let id = &profile.profile_id;
+        if id.len() != 32 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return BrowserEngine::Unknown;
+        }
+        let dir = self.root.join("profiles").join(id);
+        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return BrowserEngine::Unknown;
+        }
+        match engine::read_marker(&dir.join(".media-engine")) {
+            Ok(Some(true)) => BrowserEngine::Chromium,
+            Ok(Some(false)) => BrowserEngine::Chrome,
+            _ => BrowserEngine::Unknown,
+        }
+    }
+
     fn reserve(&self, p: &Profile) -> Result<(), Error> {
         let id = p.session_id.clone().ok_or(ErrorKind::Precondition)?;
         let mut sessions = self.sessions.lock().map_err(|_| ErrorKind::Internal)?;
@@ -159,7 +176,8 @@ impl BrowserDriver for Browsers {
         }
         match Chrome::launch(&session.claim.dir, proxy, site.url(), p) {
             Ok(mut chrome) => {
-                let ready = chrome.ready();
+                // Chromium may replace an internal startup URL with its new-tab page.
+                let ready = chrome.ready() && (key != "extensions" || chrome.open(site));
                 if !ready {
                     chrome.close();
                 }

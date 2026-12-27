@@ -20,6 +20,12 @@ impl Site {
                 origin: "https://www.doubao.com",
                 home: "https://www.doubao.com/chat/",
             }),
+            "extensions" => Some(Self {
+                key: "extensions",
+                host: "extensions",
+                origin: "chrome://extensions",
+                home: "chrome://extensions/",
+            }),
             "douyin" => Some(Self {
                 key: "douyin",
                 host: "www.douyin.com",

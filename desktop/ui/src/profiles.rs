@@ -8,6 +8,7 @@ use profile_client::{Client, ClientError, Extensions, Phase, Profile, Proxy, new
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Destination {
     Account(Site),
+    Extensions,
     Douyin,
     Xiaohongshu,
 }
@@ -16,6 +17,7 @@ impl Destination {
     fn key(self) -> &'static str {
         match self {
             Self::Account(site) => site.key(),
+            Self::Extensions => "extensions",
             Self::Douyin => "douyin",
             Self::Xiaohongshu => "xiaohongshu",
         }
@@ -30,6 +32,7 @@ pub(super) enum Action {
     Browser(String, i64, Option<Destination>),
     Outcome(String, u64, Result<Profile, ClientError>),
     New,
+    NewExtensions,
     Edit(String),
     Retire(String),
     Rename(String),
@@ -295,7 +298,7 @@ impl Profiles {
                 self.list_error = None;
                 return Some(self.begin(Call::List));
             }
-            Action::New | Action::Edit(_) | Action::Retire(_)
+            Action::New | Action::NewExtensions | Action::Edit(_) | Action::Retire(_)
                 if self.loaded && self.form.is_none() =>
             {
                 self.form = match &action {
@@ -316,6 +319,17 @@ impl Profiles {
                             issue: None,
                         })
                     }
+                    Action::NewExtensions => Some(Form {
+                        id: new_id(),
+                        name: "扩展浏览器".into(),
+                        proxy: Proxy::Direct,
+                        extensions: Extensions {
+                            side_panel: true,
+                            cookie_bridge: true,
+                        },
+                        mode: Mode::Create,
+                        issue: None,
+                    }),
                     _ => Some(Form {
                         id: new_id(),
                         name: String::new(),

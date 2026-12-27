@@ -148,10 +148,15 @@ impl App {
                 Some(profile_action(Action::Edit(id.clone()))),
             ));
         }
+        let engine = match p.engine {
+            profile_client::BrowserEngine::Chrome => "系统 Chrome",
+            profile_client::BrowserEngine::Chromium => "受管 Chromium",
+            profile_client::BrowserEngine::Unknown => "独立浏览器窗口",
+        };
         let summary = if compact {
-            "独立浏览器窗口"
+            engine.to_owned()
         } else {
-            "独立浏览器窗口 · 登录资料保存在本机"
+            format!("{engine} · 登录资料保存在本机")
         };
         let info = column![name, note(summary, MUTED)].spacing(6).width(Fill);
         let mut header = row![portrait(id, if compact { 46 } else { 60 }), info]
@@ -503,7 +508,7 @@ impl App {
             block(Glyph::Users,"登录豆包和 Muse","点站点右侧的打开按钮，在独立浏览器窗口登录。两个网站可以共用一份浏览器资料，站点自行决定登录有效期。"),
             block(Glyph::Shield,"核对账号","在「站点账号」中识别并确认绑定。无法确认身份时仍可手动使用。解除绑定不会退出网站。"),
             block(Glyph::Extensions,"使用扩展","关闭浏览器后，在「浏览器设置」中点「扩展」，可分别启用侧边栏和 CookieBridge。打开站点后，点浏览器工具栏的 Media Desktop 图标。若工具栏没有图标，请在扩展菜单中查找。"),
-            block(Glyph::Extensions,"CookieBridge","需独立提供兼容插件。将 MEDIA_DESKTOP_COOKIEBRIDGE_DIR 指向可信构建中包含 manifest.json 的目录并重启工作台。插件自行连接平台，工作台不转发登录信息。"),
+            block(Glyph::Extensions,"CookieBridge","点「新建扩展浏览器」，创建后点「查看扩展」。CookieBridge · Crawler 可打开七个站点，尚未接入平台。独立构建可放在程序旁的 cookiebridge 目录。"),
             block(Glyph::Panel,"扩展未加载","自动加载需要受管 Chromium。将 MEDIA_DESKTOP_CHROMIUM 设为可执行文件的绝对路径，重启工作台。原有 Chrome 资料会保留，请新建浏览器并重新登录。"),
             block(Glyph::Power,"关闭与退役","关闭浏览器将关闭它的所有标签页。退役前请先解除绑定。退役后会保留磁盘资料，该配置无法再次启用。"),
             control("返回浏览器",Some(Message::Navigate(Page::Browser)),ACCENT,true)

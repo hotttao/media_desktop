@@ -60,7 +60,7 @@ pub(super) fn fields(options: Extensions, editable: bool) -> Element<'static, Ac
         choice(
             Glyph::Shield,
             "CookieBridge",
-            "独立插件，需另行提供兼容版本",
+            "Crawler · 打开抖音、小红书等站点登录",
             options.cookie_bridge,
             Action::CookieBridge
         ),
@@ -69,11 +69,11 @@ pub(super) fn fields(options: Extensions, editable: bool) -> Element<'static, Ac
         row![
             text("扩展").size(15).color(INK),
             space::horizontal(),
-            text("内置侧边栏 · 外部插件").size(12).color(MUTED),
+            text("Media Desktop · Crawler").size(12).color(MUTED),
         ]
         .align_y(Center),
         container(controls).width(Fill).style(card),
-        text("下次启动生效。仅支持自动加载到受管 Chromium。")
+        text("仅受管 Chromium 可自动加载。Crawler 暂不连接平台。")
             .size(13)
             .color(MUTED),
     ]
@@ -122,12 +122,69 @@ impl App {
             .padding([14, 18])
             .style(soft(WHITE, 11.))
             .on_press_maybe(can_edit.then(|| profile_action(Action::Edit(p.profile_id.clone()))));
+        let new_browser = || {
+            control(
+                "新建扩展浏览器",
+                Some(profile_action(Action::NewExtensions)),
+                ACCENT,
+                false,
+            )
+        };
         if !enabled {
-            return edit.into();
+            return column![
+                edit,
+                container(
+                    row![
+                        text(if p.engine == profile_client::BrowserEngine::Chrome {
+                            "系统 Chrome 无法自动加载，旧登录资料将保留"
+                        } else {
+                            "侧边栏和 Crawler 均未开启"
+                        })
+                        .size(13)
+                        .color(MUTED)
+                        .width(Fill),
+                        new_browser()
+                    ]
+                    .align_y(Center)
+                    .spacing(8)
+                )
+                .padding(iced::Padding::default().left(49).right(18).bottom(14))
+            ]
+            .into();
         }
 
         let mut info = column![].spacing(9).width(Fill);
         let state = p.extension_state;
+        let manage = p.phase == Phase::Running || p.proxy == Proxy::Direct;
+        if manage {
+            let action = Action::Browser(
+                p.profile_id.clone(),
+                p.revision,
+                Some(Destination::Extensions),
+            );
+            info = info.push(
+                row![
+                    control(
+                        "查看扩展",
+                        self.profiles.can_open(p).then_some(profile_action(action)),
+                        ACCENT,
+                        false
+                    ),
+                    text("在浏览器右上角的拼图菜单中可固定图标")
+                        .size(13)
+                        .color(MUTED)
+                        .width(Fill)
+                ]
+                .align_y(Center)
+                .spacing(12),
+            );
+        } else {
+            info = info.push(
+                text("请先打开站点验证代理，再查看扩展。")
+                    .size(13)
+                    .color(MUTED),
+            );
+        }
         if options.side_panel {
             let failed = matches!(
                 state,
@@ -136,7 +193,7 @@ impl App {
             let hint = if failed {
                 "侧边栏未加载，请检查是否使用受管 Chromium。"
             } else {
-                "打开站点后，点浏览器右上角「扩展程序 → Media Desktop」展开侧边栏。"
+                "点「扩展程序 → Media Desktop」展开侧边栏。"
             };
             info = info.push(text(hint).size(13).color(if failed { RED } else { MUTED }));
         }
@@ -148,7 +205,7 @@ impl App {
             let hint = if failed {
                 "CookieBridge 未加载。请检查 Chromium 和插件目录，旧版本 1.2.0 不兼容。"
             } else {
-                "在「扩展程序 → CookieBridge」中操作。平台授权状态由插件单独确认。"
+                "点「扩展程序 → CookieBridge · Crawler」选择登录站点。平台尚未接入。"
             };
             info = info.push(text(hint).size(13).color(if failed { RED } else { MUTED }));
         }
@@ -158,6 +215,11 @@ impl App {
                 | ExtensionState::SidePanelOnly
                 | ExtensionState::CookieBridgeOnly
         ) {
+            if state == ExtensionState::Unavailable
+                || p.engine == profile_client::BrowserEngine::Chrome
+            {
+                info = info.push(new_browser());
+            }
             info = info.push(control(
                 "查看设置方法",
                 Some(Message::Navigate(Page::Help)),

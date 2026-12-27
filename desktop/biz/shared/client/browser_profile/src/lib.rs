@@ -18,6 +18,7 @@ pub struct Profile {
     pub proxy: Proxy,
     pub extensions: Extensions,
     pub extension_state: ExtensionState,
+    pub engine: BrowserEngine,
     pub revision: i64,
     pub phase: Phase,
     pub session_id: Option<String>,
@@ -27,6 +28,14 @@ pub struct Profile {
 pub struct Extensions {
     pub side_panel: bool,
     pub cookie_bridge: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum BrowserEngine {
+    #[default]
+    Unknown,
+    Chrome,
+    Chromium,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -363,6 +372,11 @@ fn decode_profile(value: wire::BrowserProfile) -> Result<Profile, ClientError> {
     Ok(Profile {
         extensions,
         extension_state,
+        engine: match value.engine {
+            wire::BrowserEngine::BROWSER_ENGINE_CHROME => BrowserEngine::Chrome,
+            wire::BrowserEngine::BROWSER_ENGINE_CHROMIUM => BrowserEngine::Chromium,
+            _ => BrowserEngine::Unknown,
+        },
         profile_id: value.profile_id.to_string(),
         display_name: value.display_name.to_string(),
         proxy,
@@ -404,6 +418,7 @@ mod tests {
             ..Default::default()
         };
         let legacy = decode_profile(reply.clone())?;
+        assert_eq!(legacy.engine, BrowserEngine::Unknown);
         assert_eq!(legacy.extensions, Extensions::default());
         assert_eq!(legacy.extension_state, ExtensionState::Off);
         reply.extension_state = wire::ExtensionState::from(99);

@@ -10,6 +10,7 @@ fn item(id: &str, name: &str, revision: i64) -> Profile {
         phase: Phase::Stopped,
         session_id: None,
         extensions: Extensions::default(),
+        engine: profile_client::BrowserEngine::Unknown,
         extension_state: ExtensionState::Off,
     }
 }
@@ -590,4 +591,28 @@ fn failure_and_unconfirmed_occupation_are_visible_and_do_not_fall_back_to_direct
     }
     local(&mut state, Action::Retire("c".into()));
     assert!(state.form.is_none());
+}
+#[test]
+fn new_extension_browser_is_a_separate_opt_in_draft() {
+    let mut old = item("legacy", "旧浏览器", 3);
+    old.phase = Phase::Running;
+    old.session_id = Some(new_id());
+    let mut state = loaded(vec![old.clone()]);
+    local(
+        &mut state,
+        Action::Browser(
+            old.profile_id.clone(),
+            old.revision,
+            Some(Destination::Extensions),
+        ),
+    );
+    local(&mut state, Action::NewExtensions);
+    let f = draft(&state);
+    assert!(f.valid_name());
+    assert!(f.extensions.side_panel && f.extensions.cookie_bridge);
+    assert_ne!(f.id, old.profile_id);
+    local(&mut state, Action::Cancel);
+    assert_eq!(state.items, [old]);
+    local(&mut state, Action::New);
+    assert_eq!(draft(&state).extensions, Extensions::default());
 }

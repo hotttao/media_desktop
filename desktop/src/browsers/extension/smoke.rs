@@ -78,9 +78,14 @@ fn chromium_profile_modes() -> crate::AppResult {
         )?;
         let ready = chrome.ready();
         let state = chrome.extension_state();
+        let management =
+            crate::browsers::site::Site::from_key("extensions").ok_or("missing extensions page")?;
+        let opened = chrome.open(management);
         let visible = fixture(&mut chrome, &panel_url, ID, seed);
         let popup = fixture(&mut chrome, &popup_url, &bridge_id, false);
+        let found = chrome.pages(management).is_some_and(|tabs| tabs.len() == 1);
         chrome.close();
+        assert!(opened && found);
         assert!(chrome.exited());
         assert!(ready);
         assert_eq!(popup, cookie_bridge.then(|| json!(["Fixture"])));

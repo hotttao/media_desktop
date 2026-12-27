@@ -116,7 +116,9 @@ impl Chrome {
         url: &str,
         profile: &Profile,
     ) -> io::Result<Self> {
-        let source = env::var_os("MEDIA_DESKTOP_COOKIEBRIDGE_DIR").map(std::path::PathBuf::from);
+        let source = env::var_os("MEDIA_DESKTOP_COOKIEBRIDGE_DIR")
+            .map(std::path::PathBuf::from)
+            .or_else(|| Some(env::current_exe().ok()?.parent()?.join("cookiebridge")));
         Self::launch_with_source(dir, proxy, url, profile, source.as_deref())
     }
 

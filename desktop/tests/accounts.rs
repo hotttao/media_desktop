@@ -20,6 +20,9 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 struct StubDriver(Option<String>);
 impl BrowserDriver for StubDriver {
+    fn engine(&self, _: &Profile) -> browser_lifecycle::BrowserEngine {
+        browser_lifecycle::BrowserEngine::Chromium
+    }
     fn reserve(&self, _: &Profile) -> Result<(), Error> {
         Err(ErrorKind::Precondition.into())
     }
@@ -36,7 +39,7 @@ impl BrowserDriver for StubDriver {
     }
     fn open_site(&self, profile: &Profile, site: &str) -> RunState {
         assert!(self.owns(profile));
-        assert!(matches!(site, "douyin" | "xiaohongshu"));
+        assert!(matches!(site, "douyin" | "xiaohongshu" | "extensions"));
         RunState::Running
     }
     fn stop(&self, _: &Profile) -> RunState {
@@ -348,6 +351,13 @@ async fn extensions_follow_the_owned_session_and_login_only_sites_cannot_be_insp
     );
     let running = f.profiles.report(&starting, Phase::Running)?;
     let observed = profiles.get(&id).await?;
+    assert_eq!(observed.engine, profile_client::BrowserEngine::Chromium);
+    assert_eq!(
+        profiles
+            .open(&id, observed.revision, &session, "extensions")
+            .await?,
+        observed
+    );
     assert_eq!(observed.extension_state, ExtensionState::Ready);
     assert_eq!(observed.revision, running.revision);
     assert_eq!(

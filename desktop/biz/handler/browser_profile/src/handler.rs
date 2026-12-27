@@ -211,6 +211,15 @@ fn decode_extensions(value: wire::Extensions) -> Extensions {
 }
 
 fn encode_profile(profile: Profile, lifecycle: Option<&Lifecycle>) -> wire::BrowserProfile {
+    use browser_lifecycle::BrowserEngine;
+    let engine = match lifecycle
+        .map(|owner| owner.engine(&profile))
+        .unwrap_or_default()
+    {
+        BrowserEngine::Unknown => wire::BrowserEngine::BROWSER_ENGINE_UNKNOWN,
+        BrowserEngine::Chrome => wire::BrowserEngine::BROWSER_ENGINE_CHROME,
+        BrowserEngine::Chromium => wire::BrowserEngine::BROWSER_ENGINE_CHROMIUM,
+    };
     let extension_state = match ExtensionState::observe(&profile, lifecycle) {
         ExtensionState::Off => wire::ExtensionState::EXTENSION_STATE_OFF,
         ExtensionState::Pending => wire::ExtensionState::EXTENSION_STATE_PENDING,
@@ -240,6 +249,7 @@ fn encode_profile(profile: Profile, lifecycle: Option<&Lifecycle>) -> wire::Brow
             cookie_bridge: profile.extensions.cookie_bridge,
         }),
         extension_state,
+        engine,
         revision: profile.revision,
         phase: match profile.phase {
             Phase::Stopped => wire::Phase::PHASE_STOPPED,

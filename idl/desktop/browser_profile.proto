@@ -55,6 +55,13 @@ enum ExtensionState {
   EXTENSION_STATE_COOKIE_BRIDGE_ONLY = 5;
 }
 
+// Persisted browser family for this profile. Unknown before first launch.
+enum BrowserEngine {
+  BROWSER_ENGINE_UNKNOWN = 0;
+  BROWSER_ENGINE_CHROME = 1;
+  BROWSER_ENGINE_CHROMIUM = 2;
+}
+
 message BrowserProfile {
   string profile_id = 1;
   string display_name = 2;
@@ -65,6 +72,7 @@ message BrowserProfile {
   string session_id = 6;
   Extensions extensions = 7;
   ExtensionState extension_state = 8;
+  BrowserEngine engine = 9;
 }
 
 message CreateRequest {

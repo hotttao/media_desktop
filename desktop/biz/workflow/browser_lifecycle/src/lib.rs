@@ -25,6 +25,14 @@ pub enum RunState {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BrowserEngine {
+    #[default]
+    Unknown,
+    Chrome,
+    Chromium,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExtensionState {
     #[default]
     Off,
@@ -54,6 +62,9 @@ impl ExtensionState {
 /// All external operations must have deadlines. The driver verifies the current
 /// revision, session and phase again under its claim immediately before spawning.
 pub trait BrowserDriver: Send + Sync {
+    fn engine(&self, _profile: &Profile) -> BrowserEngine {
+        BrowserEngine::Unknown
+    }
     fn reserve(&self, profile: &Profile) -> Result<(), Error>;
     fn release(&self, profile: &Profile);
     fn owns(&self, profile: &Profile) -> bool;
@@ -90,6 +101,10 @@ struct Slot {
 }
 
 impl Lifecycle {
+    pub fn engine(&self, profile: &Profile) -> BrowserEngine {
+        self.context.driver.engine(profile)
+    }
+
     pub fn new(service: Arc<ProfileService>, driver: Arc<dyn BrowserDriver>) -> Self {
         Self {
             context: Arc::new(Context {
@@ -115,6 +130,11 @@ impl Lifecycle {
         let context = &self.context;
         let mut proposed = context.service.get(id)?;
         proposed.check_write(expected)?;
+        if site == "extensions"
+            && (!proposed.extensions.enabled() || proposed.proxy != profile_service::Proxy::Direct)
+        {
+            return Err(ErrorKind::Precondition.into());
+        }
         let session = uuid::Uuid::new_v4().simple().to_string();
         proposed.phase = Phase::Starting;
         proposed.revision = expected.checked_add(1).ok_or(ErrorKind::Precondition)?;
@@ -164,7 +184,10 @@ impl Lifecycle {
         let context = &self.context;
         let profile = context.service.get(id)?;
         profile.check_session(expected, session_id)?;
-        if profile.phase != Phase::Running || !context.driver.owns(&profile) {
+        if (site == "extensions" && !profile.extensions.enabled())
+            || profile.phase != Phase::Running
+            || !context.driver.owns(&profile)
+        {
             return Err(ErrorKind::Precondition.into());
         }
         let result = context.driver.open_site(&profile, site);
@@ -355,6 +378,7 @@ fn validate_site(site: &str) -> Result<&'static str, Error> {
     match site {
         "" | "doubao" => Ok("doubao"),
         "muse" => Ok("muse"),
+        "extensions" => Ok("extensions"),
         "douyin" => Ok("douyin"),
         "xiaohongshu" => Ok("xiaohongshu"),
         _ => Err(ErrorKind::Invalid.into()),
