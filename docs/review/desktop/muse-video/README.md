@@ -1,6 +1,6 @@
 # Muse 多图视频验收
 
-2026-12-27 · [使用步骤](../../../../README.md#在-muse-用多张图生成视频) · [实施规格](../../../spec/0001_desktop/0007_muse-video.md) · [实施计划](../../../plan/0001_desktop/0005_muse-video.md)
+2026-12-27 · 实现 `c1dd719` · [使用步骤](../../../../README.md#在-muse-用多张图生成视频) · [实施规格](../../../spec/0001_desktop/0007_muse-video.md) · [实施计划](../../../plan/0001_desktop/0005_muse-video.md)
 
 ## 真实站点
 
