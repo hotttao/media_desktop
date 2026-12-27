@@ -218,6 +218,9 @@ mod tests {
         db.execute_batch(include_str!(
             "../../../../../migrations/0002_site_accounts.sql"
         ))?;
+        db.execute_batch(include_str!(
+            "../../../../../migrations/0003_profile_extensions.sql"
+        ))?;
         let repo = SqliteAccounts::open(&path)?;
         let enabled: bool = repo
             .lock()?
@@ -234,7 +237,8 @@ mod tests {
             observed_at_ms: 1,
         };
         db.execute(
-            "INSERT INTO browser_profiles VALUES (?1,'A','direct',NULL,1,'stopped',NULL)",
+            "INSERT INTO browser_profiles (profile_id, display_name, proxy_mode, revision, phase)
+             VALUES (?1,'A','direct',1,'stopped')",
             [&account.profile_id],
         )?;
         db.execute(

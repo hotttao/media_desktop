@@ -84,6 +84,8 @@ mod tests {
             phase: Phase::Stopped,
             proxy: Proxy::Direct,
             session_id: None,
+            extensions: profile_client::Extensions::default(),
+            extension_state: profile_client::ExtensionState::Off,
         }
     }
     #[test]

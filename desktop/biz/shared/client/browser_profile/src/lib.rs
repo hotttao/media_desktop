@@ -16,9 +16,28 @@ pub struct Profile {
     pub profile_id: String,
     pub display_name: String,
     pub proxy: Proxy,
+    pub extensions: Extensions,
+    pub extension_state: ExtensionState,
     pub revision: i64,
     pub phase: Phase,
     pub session_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Extensions {
+    pub side_panel: bool,
+    pub cookie_bridge: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ExtensionState {
+    #[default]
+    Off,
+    Pending,
+    Ready,
+    Unavailable,
+    SidePanelOnly,
+    CookieBridgeOnly,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -103,10 +122,33 @@ impl Client {
         display_name: &str,
         proxy: Proxy,
     ) -> Result<Profile, ClientError> {
+        self.create_request(profile_id, display_name, proxy, None)
+            .await
+    }
+
+    pub async fn create_with_extensions(
+        &self,
+        profile_id: &str,
+        display_name: &str,
+        proxy: Proxy,
+        extensions: Extensions,
+    ) -> Result<Profile, ClientError> {
+        self.create_request(profile_id, display_name, proxy, Some(extensions))
+            .await
+    }
+
+    async fn create_request(
+        &self,
+        profile_id: &str,
+        display_name: &str,
+        proxy: Proxy,
+        extensions: Option<Extensions>,
+    ) -> Result<Profile, ClientError> {
         let request = self.request(wire::CreateRequest {
             profile_id: profile_id.to_owned().into(),
             display_name: display_name.to_owned().into(),
             proxy: Some(encode_proxy(proxy)),
+            extensions: extensions.map(encode_extensions),
         });
         decode_profile(call(self.rpc.create(request)).await?)
     }
@@ -135,11 +177,42 @@ impl Client {
         display_name: &str,
         proxy: Proxy,
     ) -> Result<Profile, ClientError> {
+        self.update_request(profile_id, expected_revision, display_name, proxy, None)
+            .await
+    }
+
+    pub async fn update_with_extensions(
+        &self,
+        profile_id: &str,
+        expected_revision: i64,
+        display_name: &str,
+        proxy: Proxy,
+        extensions: Extensions,
+    ) -> Result<Profile, ClientError> {
+        self.update_request(
+            profile_id,
+            expected_revision,
+            display_name,
+            proxy,
+            Some(extensions),
+        )
+        .await
+    }
+
+    async fn update_request(
+        &self,
+        profile_id: &str,
+        expected_revision: i64,
+        display_name: &str,
+        proxy: Proxy,
+        extensions: Option<Extensions>,
+    ) -> Result<Profile, ClientError> {
         let request = self.request(wire::UpdateRequest {
             profile_id: profile_id.to_owned().into(),
             expected_revision,
             display_name: display_name.to_owned().into(),
             proxy: Some(encode_proxy(proxy)),
+            extensions: extensions.map(encode_extensions),
         });
         decode_profile(call(self.rpc.update(request)).await?)
     }
@@ -223,6 +296,13 @@ async fn call<T>(rpc: impl Future<Output = Result<Response<T>, Status>>) -> Resu
         })
 }
 
+fn encode_extensions(value: Extensions) -> wire::Extensions {
+    wire::Extensions {
+        side_panel: value.side_panel,
+        cookie_bridge: value.cookie_bridge,
+    }
+}
+
 fn encode_proxy(proxy: Proxy) -> wire::ProxySelection {
     match proxy {
         Proxy::Direct => wire::ProxySelection {
@@ -258,7 +338,31 @@ fn decode_profile(value: wire::BrowserProfile) -> Result<Profile, ClientError> {
     if session_id.is_some() == matches!(phase, Phase::Stopped | Phase::Retired) {
         return Err(ClientError::Internal);
     }
+    let extensions = value.extensions.unwrap_or_default();
+    let extensions = Extensions {
+        side_panel: extensions.side_panel,
+        cookie_bridge: extensions.cookie_bridge,
+    };
+    let enabled = extensions.side_panel || extensions.cookie_bridge;
+    let both_running = extensions.side_panel && extensions.cookie_bridge && phase == Phase::Running;
+    let extension_state = match value.extension_state {
+        wire::ExtensionState::EXTENSION_STATE_SIDE_PANEL_ONLY if both_running => {
+            ExtensionState::SidePanelOnly
+        }
+        wire::ExtensionState::EXTENSION_STATE_COOKIE_BRIDGE_ONLY if both_running => {
+            ExtensionState::CookieBridgeOnly
+        }
+        wire::ExtensionState::EXTENSION_STATE_OFF if !enabled => ExtensionState::Off,
+        wire::ExtensionState::EXTENSION_STATE_PENDING if enabled => ExtensionState::Pending,
+        wire::ExtensionState::EXTENSION_STATE_READY if enabled && phase == Phase::Running => {
+            ExtensionState::Ready
+        }
+        wire::ExtensionState::EXTENSION_STATE_UNAVAILABLE if enabled => ExtensionState::Unavailable,
+        _ => return Err(ClientError::Internal),
+    };
     Ok(Profile {
+        extensions,
+        extension_state,
         profile_id: value.profile_id.to_string(),
         display_name: value.display_name.to_string(),
         proxy,
@@ -286,6 +390,48 @@ mod tests {
         assert!(!format!("{request:?}").contains(&token));
         let anonymous = Client::new(1, String::new()).request(wire::ListRequest {});
         assert!(anonymous.metadata().get("authorization").is_none());
+    }
+
+    #[test]
+    fn legacy_replies_default_to_off_and_invalid_readiness_is_rejected() -> Result<(), ClientError>
+    {
+        let mut reply = wire::BrowserProfile {
+            profile_id: new_id().into(),
+            display_name: "legacy".into(),
+            revision: 1,
+            proxy: Some(encode_proxy(Proxy::Direct)),
+            phase: wire::Phase::PHASE_STOPPED,
+            ..Default::default()
+        };
+        let legacy = decode_profile(reply.clone())?;
+        assert_eq!(legacy.extensions, Extensions::default());
+        assert_eq!(legacy.extension_state, ExtensionState::Off);
+        reply.extension_state = wire::ExtensionState::from(99);
+        assert_eq!(decode_profile(reply.clone()), Err(ClientError::Internal));
+        reply.extensions = Some(encode_extensions(Extensions {
+            side_panel: true,
+            cookie_bridge: false,
+        }));
+        reply.extension_state = wire::ExtensionState::EXTENSION_STATE_READY;
+        assert_eq!(decode_profile(reply.clone()), Err(ClientError::Internal));
+        reply.phase = wire::Phase::PHASE_RUNNING;
+        reply.session_id = new_id().into();
+        reply.extension_state = wire::ExtensionState::EXTENSION_STATE_SIDE_PANEL_ONLY;
+        assert_eq!(decode_profile(reply.clone()), Err(ClientError::Internal));
+        reply.extensions = Some(encode_extensions(Extensions {
+            side_panel: true,
+            cookie_bridge: true,
+        }));
+        assert_eq!(
+            decode_profile(reply.clone())?.extension_state,
+            ExtensionState::SidePanelOnly
+        );
+        reply.extension_state = wire::ExtensionState::EXTENSION_STATE_COOKIE_BRIDGE_ONLY;
+        assert_eq!(
+            decode_profile(reply)?.extension_state,
+            ExtensionState::CookieBridgeOnly
+        );
+        Ok(())
     }
 
     #[test]

@@ -38,6 +38,23 @@ enum Phase {
   PHASE_RETIRED = 6;
 }
 
+// The only supported capabilities. Selection is scoped to one profile.
+message Extensions {
+  bool side_panel = 1;
+  bool cookie_bridge = 2;
+}
+
+// A read-only observation of this browser session, never site authorization.
+enum ExtensionState {
+  EXTENSION_STATE_OFF = 0;
+  EXTENSION_STATE_PENDING = 1;
+  EXTENSION_STATE_READY = 2;
+  EXTENSION_STATE_UNAVAILABLE = 3;
+  // Partial success when both extensions were requested.
+  EXTENSION_STATE_SIDE_PANEL_ONLY = 4;
+  EXTENSION_STATE_COOKIE_BRIDGE_ONLY = 5;
+}
+
 message BrowserProfile {
   string profile_id = 1;
   string display_name = 2;
@@ -46,6 +63,8 @@ message BrowserProfile {
   Phase phase = 5;
   // Empty only when STOPPED or RETIRED.
   string session_id = 6;
+  Extensions extensions = 7;
+  ExtensionState extension_state = 8;
 }
 
 message CreateRequest {
@@ -53,6 +72,8 @@ message CreateRequest {
   string profile_id = 1;
   string display_name = 2;
   ProxySelection proxy = 3;
+  // Omitted by older clients. Defaults to both off.
+  Extensions extensions = 4;
 }
 
 message GetRequest {
@@ -65,12 +86,14 @@ message ListResponse {
   repeated BrowserProfile profiles = 1;
 }
 
-// Replaces both editable fields while stopped.
+// Replaces editable settings while stopped.
 message UpdateRequest {
   string profile_id = 1;
   int64 expected_revision = 2;
   string display_name = 3;
   ProxySelection proxy = 4;
+  // Omission preserves both settings. A present empty message disables both.
+  Extensions extensions = 5;
 }
 
 // Retires the ID. Does not erase any on-disk data.

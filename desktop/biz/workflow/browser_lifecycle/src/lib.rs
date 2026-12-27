@@ -24,6 +24,33 @@ pub enum RunState {
     Busy,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExtensionState {
+    #[default]
+    Off,
+    Pending,
+    Ready,
+    Unavailable,
+    SidePanelOnly,
+    CookieBridgeOnly,
+}
+
+impl ExtensionState {
+    /// Never infer readiness from persisted settings or a session owned by another desktop.
+    pub fn observe(profile: &Profile, lifecycle: Option<&Lifecycle>) -> Self {
+        if !profile.extensions.enabled() {
+            return Self::Off;
+        }
+        if profile.phase != Phase::Running {
+            return Self::Pending;
+        }
+        let Some(owner) = lifecycle.filter(|owner| owner.context.driver.owns(profile)) else {
+            return Self::Unavailable;
+        };
+        owner.context.driver.extension_state(profile)
+    }
+}
+
 /// All external operations must have deadlines. The driver verifies the current
 /// revision, session and phase again under its claim immediately before spawning.
 pub trait BrowserDriver: Send + Sync {
@@ -34,6 +61,10 @@ pub trait BrowserDriver: Send + Sync {
     fn open_site(&self, profile: &Profile, site: &str) -> RunState;
     fn stop(&self, profile: &Profile) -> RunState;
     fn probe(&self, profile: &Profile) -> RunState;
+    /// Return only the observation belonging to the supplied profile and session.
+    fn extension_state(&self, _profile: &Profile) -> ExtensionState {
+        ExtensionState::Unavailable
+    }
 }
 
 struct Context {
@@ -324,6 +355,8 @@ fn validate_site(site: &str) -> Result<&'static str, Error> {
     match site {
         "" | "doubao" => Ok("doubao"),
         "muse" => Ok("muse"),
+        "douyin" => Ok("douyin"),
+        "xiaohongshu" => Ok("xiaohongshu"),
         _ => Err(ErrorKind::Invalid.into()),
     }
 }

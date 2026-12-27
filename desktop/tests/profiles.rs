@@ -1,7 +1,7 @@
 //! P1 acceptance, using actual Volo listeners and independent on-disk connections.
 use std::{fs, path::Path, sync::Arc};
 
-use profile_client::{Client, ClientError, Phase, Proxy, new_id};
+use profile_client::{Client, ClientError, ExtensionState, Extensions, Phase, Proxy, new_id};
 use profile_handler::ManagementServer;
 use profile_repo::SqliteProfiles;
 use profile_service::ProfileService;
@@ -80,6 +80,8 @@ async fn persist_conflict_and_retire_without_touching_browser_data() -> Result<(
     assert_eq!(direct.revision, 1);
     assert_eq!(direct.phase, Phase::Stopped);
     assert_eq!(direct.session_id, None);
+    assert_eq!(direct.extensions, Extensions::default());
+    assert_eq!(direct.extension_state, ExtensionState::Off);
     assert_eq!(proxied.proxy, proxy);
     assert_eq!(
         client.create(&a, "A", Proxy::Direct).await,
@@ -99,8 +101,12 @@ async fn persist_conflict_and_retire_without_touching_browser_data() -> Result<(
     let (server, first) = open(root).await?;
     let (other, second) = open(root).await?;
     assert_eq!(first.list().await?, [direct, proxied.clone()]);
+    let panel = Extensions {
+        side_panel: true,
+        cookie_bridge: false,
+    };
     let (x, y) = tokio::join!(
-        first.update(&a, 1, "A1", proxy),
+        first.update_with_extensions(&a, 1, "A1", proxy, panel),
         second.update(&a, 1, "A2", Proxy::Direct)
     );
     let winner = match (x, y) {
@@ -108,6 +114,7 @@ async fn persist_conflict_and_retire_without_touching_browser_data() -> Result<(
         pair => panic!("expected exactly one committed update, got {pair:?}"),
     };
     assert_eq!(winner.revision, 2);
+    assert_eq!(winner.extensions.side_panel, winner.display_name == "A1");
     assert_eq!(first.get(&a).await?, winner);
     assert_eq!(second.delete(&a, 1).await, Err(ClientError::Conflict));
     let data = root.join("profiles").join(&a);
@@ -127,4 +134,63 @@ async fn persist_conflict_and_retire_without_touching_browser_data() -> Result<(
     server.shutdown().await?;
     other.shutdown().await?;
     Ok(())
+}
+
+#[tokio::test]
+async fn extension_combinations_survive_legacy_updates_and_reopen_until_explicitly_cleared()
+-> Result<(), TestError> {
+    let tmp = tempfile::tempdir()?;
+    let (server, client) = open(tmp.path()).await?;
+    let mut expected = Vec::new();
+    for (index, (side_panel, cookie_bridge)) in
+        [(false, false), (false, true), (true, false), (true, true)]
+            .into_iter()
+            .enumerate()
+    {
+        let id = new_id();
+        let extensions = Extensions {
+            side_panel,
+            cookie_bridge,
+        };
+        let saved = client
+            .create_with_extensions(&id, "new", Proxy::Direct, extensions)
+            .await?;
+        assert_eq!(saved.extensions, extensions);
+        assert_eq!(
+            saved.extension_state,
+            if side_panel || cookie_bridge {
+                ExtensionState::Pending
+            } else {
+                ExtensionState::Off
+            }
+        );
+        let renamed = client
+            .update(&id, 1, &format!("profile-{index}"), Proxy::Direct)
+            .await?;
+        assert_eq!(renamed.extensions, saved.extensions);
+        assert_eq!(renamed.extension_state, saved.extension_state);
+        assert_eq!(renamed.revision, 2);
+        assert_eq!(
+            client
+                .update_with_extensions(&id, 1, "expired", Proxy::Direct, Extensions::default())
+                .await,
+            Err(ClientError::Conflict)
+        );
+        expected.push(renamed);
+    }
+    server.shutdown().await?;
+
+    let (server, client) = open(tmp.path()).await?;
+    assert_eq!(client.list().await?, expected);
+    for saved in expected {
+        let id = &saved.profile_id;
+        assert_eq!(client.get(id).await?, saved);
+        let cleared = client
+            .update_with_extensions(id, 2, "clear", Proxy::Direct, Extensions::default())
+            .await?;
+        assert_eq!(cleared.extensions, Extensions::default());
+        assert_eq!(cleared.extension_state, ExtensionState::Off);
+        assert_eq!(client.get(id).await?, cleared);
+    }
+    server.shutdown().await
 }

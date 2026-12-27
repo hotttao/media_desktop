@@ -1,5 +1,7 @@
 //! The application owns only Chrome instances connected by a private CDP pipe.
 mod claim;
+mod engine;
+mod extension;
 mod pipe;
 mod proxy;
 mod site;
@@ -8,7 +10,7 @@ mod tests;
 
 use crate::config::Node;
 use account_verification::{Observation, SiteObserver};
-use browser_lifecycle::{BrowserDriver, RunState};
+use browser_lifecycle::{BrowserDriver, ExtensionState, RunState};
 use claim::Claim;
 use pipe::Chrome;
 use profile_service::{Error, ErrorKind, Profile, ProfileService, Proxy};
@@ -18,6 +20,15 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
+
+#[cfg(windows)]
+fn system_tool(name: &str) -> std::io::Result<PathBuf> {
+    std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("System32").join(name))
+        .ok_or_else(|| std::io::Error::other("missing Windows directory"))
+}
 
 struct Session {
     id: String,
@@ -100,6 +111,17 @@ impl BrowserDriver for Browsers {
         self.owned(p).is_some()
     }
 
+    fn extension_state(&self, p: &Profile) -> ExtensionState {
+        let Some(session) = self.owned(p) else {
+            return ExtensionState::Unavailable;
+        };
+        let Ok(slot) = session.browser.try_lock() else {
+            return ExtensionState::Pending;
+        };
+        slot.as_ref()
+            .map_or(ExtensionState::Unavailable, Chrome::extension_state)
+    }
+
     fn launch(&self, p: &Profile, key: &str) -> RunState {
         let Some(session) = self.owned(p) else {
             return RunState::Uncertain;
@@ -135,7 +157,7 @@ impl BrowserDriver for Browsers {
         {
             return RunState::Stopped;
         }
-        match Chrome::launch(&session.claim.dir, proxy, site.url()) {
+        match Chrome::launch(&session.claim.dir, proxy, site.url(), p) {
             Ok(mut chrome) => {
                 let ready = chrome.ready();
                 if !ready {

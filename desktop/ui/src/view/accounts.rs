@@ -29,7 +29,7 @@ impl Profiles {
         let guide = if self.list_error.is_some() {
             "无法确认当前运行状态，请返回配置列表并刷新。"
         } else if running {
-            "请在 Chrome 中登录，再回来识别或核验。解除绑定前需关闭该浏览器。"
+            "请在浏览器中登录，再回来识别或核验。解除绑定前需关闭该浏览器。"
         } else if p.phase == Phase::Stopped {
             "打开豆包或 Muse，登录后再核验。解除绑定会保留站点登录资料。"
         } else {

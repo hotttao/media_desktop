@@ -149,9 +149,9 @@ impl App {
             ));
         }
         let summary = if compact {
-            "独立 Chrome 窗口"
+            "独立浏览器窗口"
         } else {
-            "独立 Chrome 窗口 · 登录资料保存在本机"
+            "独立浏览器窗口 · 登录资料保存在本机"
         };
         let info = column![name, note(summary, MUTED)].spacing(6).width(Fill);
         let mut header = row![portrait(id, if compact { 46 } else { 60 }), info]
@@ -271,7 +271,7 @@ impl App {
             let msg = profile_action(Action::Browser(
                 p.profile_id.clone(),
                 p.revision,
-                Some(site),
+                Some(Destination::Account(site)),
             ));
             let mut identity = row![text(site.label()).font(BOLD).color(INK).size(16)]
                 .align_y(Center)
@@ -339,7 +339,9 @@ impl App {
                     "站点账号",
                     count,
                     Some(Message::Navigate(Page::Accounts))
-                )
+                ),
+                line(),
+                self.extension_settings(p)
             ]
             .into(),
         );
@@ -364,9 +366,9 @@ impl App {
         ]
         .align_y(Center);
         let guide = if self.accounts.is_none() {
-            "当前无法核验，可直接在 Chrome 中登录。"
+            "当前无法核验，可直接在浏览器中登录。"
         } else {
-            "先打开站点并在 Chrome 中登录，再点「管理绑定」核验账号。手动使用无需绑定。"
+            "先打开站点并在浏览器中登录，再点「管理绑定」核验账号。手动使用无需绑定。"
         };
         column![heading, self.sites(p), note(guide, MUTED)]
             .spacing(15)
@@ -450,6 +452,10 @@ impl App {
                 format!("网络代理    {}", self.profiles.output(&p.proxy)),
                 INK
             ),
+            note(
+                format!("扩展设置    {}", extensions::selection(p.extensions)),
+                INK
+            ),
             line(),
         ]
         .spacing(13)
@@ -494,8 +500,11 @@ impl App {
         };
         self.scroll(column![
             block(Glyph::Browser,"创建独立浏览器","新建浏览器并命名。同一个网站的不同账号分别使用不同的浏览器。按 Ctrl + F 查找名称。"),
-            block(Glyph::Users,"登录豆包和 Muse","点站点右侧的打开按钮，在独立 Chrome 窗口登录。两个网站可以共用一份浏览器资料，站点自行决定登录有效期。"),
+            block(Glyph::Users,"登录豆包和 Muse","点站点右侧的打开按钮，在独立浏览器窗口登录。两个网站可以共用一份浏览器资料，站点自行决定登录有效期。"),
             block(Glyph::Shield,"核对账号","在「站点账号」中识别并确认绑定。无法确认身份时仍可手动使用。解除绑定不会退出网站。"),
+            block(Glyph::Extensions,"使用扩展","关闭浏览器后，在「浏览器设置」中点「扩展」，可分别启用侧边栏和 CookieBridge。打开站点后，点浏览器工具栏的 Media Desktop 图标。若工具栏没有图标，请在扩展菜单中查找。"),
+            block(Glyph::Extensions,"CookieBridge","需独立提供兼容插件。将 MEDIA_DESKTOP_COOKIEBRIDGE_DIR 指向可信构建中包含 manifest.json 的目录并重启工作台。插件自行连接平台，工作台不转发登录信息。"),
+            block(Glyph::Panel,"扩展未加载","自动加载需要受管 Chromium。将 MEDIA_DESKTOP_CHROMIUM 设为可执行文件的绝对路径，重启工作台。原有 Chrome 资料会保留，请新建浏览器并重新登录。"),
             block(Glyph::Power,"关闭与退役","关闭浏览器将关闭它的所有标签页。退役前请先解除绑定。退役后会保留磁盘资料，该配置无法再次启用。"),
             control("返回浏览器",Some(Message::Navigate(Page::Browser)),ACCENT,true)
         ].spacing(28).into())

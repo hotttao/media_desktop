@@ -20,11 +20,24 @@ pub enum Phase {
     Retired,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Extensions {
+    pub side_panel: bool,
+    pub cookie_bridge: bool,
+}
+
+impl Extensions {
+    pub fn enabled(self) -> bool {
+        self.side_panel || self.cookie_bridge
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
     pub profile_id: String,
     pub display_name: String,
     pub proxy: Proxy,
+    pub extensions: Extensions,
     pub revision: i64,
     pub phase: Phase,
     pub session_id: Option<String>,
@@ -57,6 +70,7 @@ pub fn validate_node_ref(key: &str) -> Result<(), Error> {
 pub struct Settings {
     display_name: String,
     proxy: Proxy,
+    extensions: Option<Extensions>,
 }
 
 impl Settings {
@@ -74,7 +88,13 @@ impl Settings {
         Ok(Self {
             display_name: name.to_owned(),
             proxy,
+            extensions: None,
         })
+    }
+
+    pub fn with_extensions(mut self, extensions: Extensions) -> Self {
+        self.extensions = Some(extensions);
+        self
     }
 }
 
@@ -103,6 +123,7 @@ impl Profile {
             profile_id: id.to_owned(),
             display_name: settings.display_name,
             proxy: settings.proxy,
+            extensions: settings.extensions.unwrap_or_default(),
             revision: 1,
             phase: Phase::Stopped,
             session_id: None,
@@ -150,6 +171,10 @@ impl Profile {
                 }
                 self.display_name = settings.display_name;
                 self.proxy = settings.proxy;
+                // Resolve omitted settings against the row read in the write transaction.
+                if let Some(extensions) = settings.extensions {
+                    self.extensions = extensions;
+                }
             }
             Change::Retire => {
                 self.check_write(expected)?;

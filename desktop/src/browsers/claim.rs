@@ -85,7 +85,11 @@ impl Claim {
     /// On Linux Chrome's directory lock is a symlink, often dangling even while
     /// Chrome is alive. Path::exists would follow the link and give a false free.
     pub fn free(&self) -> bool {
-        let path = self.dir.join("SingletonLock");
+        let path = self.dir.join(if cfg!(windows) {
+            "lockfile"
+        } else {
+            "SingletonLock"
+        });
         if path
             .symlink_metadata()
             .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)

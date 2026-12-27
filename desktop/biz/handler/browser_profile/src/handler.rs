@@ -1,9 +1,9 @@
-use profile_service::{Error, ErrorKind, Phase, Profile, ProfileService, Proxy};
+use profile_service::{Error, ErrorKind, Extensions, Phase, Profile, ProfileService, Proxy};
 use std::sync::Arc;
 use volo_gen::desktop::browser_profile as wire;
 use volo_grpc::{Request, Response, Status};
 
-use browser_lifecycle::Lifecycle;
+use browser_lifecycle::{ExtensionState, Lifecycle};
 pub(super) struct Handler(
     pub(super) Arc<ProfileService>,
     pub(super) Option<Arc<Lifecycle>>,
@@ -13,22 +13,37 @@ impl Handler {
     async fn lifecycle(
         &self,
         operation: impl FnOnce(&Lifecycle) -> Result<Profile, Error> + Send + 'static,
-    ) -> Result<Profile, Option<ErrorKind>> {
+    ) -> Result<Response<wire::BrowserProfile>, Option<ErrorKind>> {
         let driver = self.1.clone().ok_or(None)?;
-        tokio::task::spawn_blocking(move || operation(&driver))
-            .await
-            .map_err(|_| Some(ErrorKind::Internal))?
-            .map_err(|e| Some(e.kind()))
+        tokio::task::spawn_blocking(move || {
+            operation(&driver).map(|profile| encode_profile(profile, Some(&driver)))
+        })
+        .await
+        .map_err(|_| Some(ErrorKind::Internal))?
+        .map(Response::new)
+        .map_err(|err| Some(err.kind()))
+    }
+
+    async fn profile(
+        &self,
+        operation: impl FnOnce(&ProfileService) -> Result<Profile, Error> + Send + 'static,
+    ) -> Result<Response<wire::BrowserProfile>, ErrorKind> {
+        self.execute(move |service, lifecycle| {
+            operation(service).map(|profile| encode_profile(profile, lifecycle))
+        })
+        .await
     }
 
     async fn execute<T: Send + 'static>(
         &self,
-        operation: impl FnOnce(&ProfileService) -> Result<T, Error> + Send + 'static,
-    ) -> Result<T, ErrorKind> {
+        operation: impl FnOnce(&ProfileService, Option<&Lifecycle>) -> Result<T, Error> + Send + 'static,
+    ) -> Result<Response<T>, ErrorKind> {
         let service = Arc::clone(&self.0);
-        tokio::task::spawn_blocking(move || operation(&service))
+        let lifecycle = self.1.clone();
+        tokio::task::spawn_blocking(move || operation(&service, lifecycle.as_deref()))
             .await
             .map_err(|_| ErrorKind::Internal)?
+            .map(Response::new)
             .map_err(|err| err.kind())
     }
 }
@@ -41,11 +56,15 @@ impl wire::BrowserProfileService for Handler {
         let req = request.into_inner();
         let proxy =
             decode_proxy(req.proxy).ok_or_else(|| Status::invalid_argument("invalid proxy"))?;
-        self.execute(move |service| {
-            service.create(req.profile_id.as_str(), req.display_name.as_str(), proxy)
+        self.profile(move |service| {
+            service.create_with_extensions(
+                req.profile_id.as_str(),
+                req.display_name.as_str(),
+                proxy,
+                req.extensions.map(decode_extensions).unwrap_or_default(),
+            )
         })
         .await
-        .map(response)
         .map_err(status)
     }
 
@@ -54,9 +73,8 @@ impl wire::BrowserProfileService for Handler {
         request: Request<wire::GetRequest>,
     ) -> Result<Response<wire::BrowserProfile>, Status> {
         let req = request.into_inner();
-        self.execute(move |service| service.get(req.profile_id.as_str()))
+        self.profile(move |service| service.get(req.profile_id.as_str()))
             .await
-            .map(response)
             .map_err(status)
     }
 
@@ -64,10 +82,17 @@ impl wire::BrowserProfileService for Handler {
         &self,
         _: Request<wire::ListRequest>,
     ) -> Result<Response<wire::ListResponse>, Status> {
-        let profiles = self.execute(ProfileService::list).await.map_err(status)?;
-        Ok(Response::new(wire::ListResponse {
-            profiles: profiles.into_iter().map(encode_profile).collect(),
-        }))
+        self.execute(|service, lifecycle| {
+            Ok(wire::ListResponse {
+                profiles: service
+                    .list()?
+                    .into_iter()
+                    .map(|profile| encode_profile(profile, lifecycle))
+                    .collect(),
+            })
+        })
+        .await
+        .map_err(status)
     }
 
     async fn update(
@@ -77,16 +102,16 @@ impl wire::BrowserProfileService for Handler {
         let req = request.into_inner();
         let proxy =
             decode_proxy(req.proxy).ok_or_else(|| Status::invalid_argument("invalid proxy"))?;
-        self.execute(move |service| {
-            service.update(
+        self.profile(move |service| {
+            service.update_with_extensions(
                 req.profile_id.as_str(),
                 req.expected_revision,
                 req.display_name.as_str(),
                 proxy,
+                req.extensions.map(decode_extensions),
             )
         })
         .await
-        .map(response)
         .map_err(status)
     }
 
@@ -95,9 +120,8 @@ impl wire::BrowserProfileService for Handler {
         request: Request<wire::DeleteRequest>,
     ) -> Result<Response<wire::BrowserProfile>, Status> {
         let req = request.into_inner();
-        self.execute(move |service| service.delete(req.profile_id.as_str(), req.expected_revision))
+        self.profile(move |service| service.delete(req.profile_id.as_str(), req.expected_revision))
             .await
-            .map(response)
             .map_err(status)
     }
 
@@ -114,7 +138,6 @@ impl wire::BrowserProfileService for Handler {
             )
         })
         .await
-        .map(response)
         .map_err(lifecycle_status)
     }
 
@@ -132,7 +155,6 @@ impl wire::BrowserProfileService for Handler {
             )
         })
         .await
-        .map(response)
         .map_err(lifecycle_status)
     }
 
@@ -149,7 +171,6 @@ impl wire::BrowserProfileService for Handler {
             )
         })
         .await
-        .map(response)
         .map_err(lifecycle_status)
     }
 }
@@ -158,6 +179,7 @@ fn lifecycle_status(kind: Option<ErrorKind>) -> Status {
     kind.map(status)
         .unwrap_or_else(|| Status::unimplemented("browser lifecycle unavailable"))
 }
+
 fn status(kind: ErrorKind) -> Status {
     match kind {
         ErrorKind::Invalid => Status::invalid_argument("invalid profile input"),
@@ -181,11 +203,24 @@ fn decode_proxy(value: Option<wire::ProxySelection>) -> Option<Proxy> {
     }
 }
 
-fn response(profile: Profile) -> Response<wire::BrowserProfile> {
-    Response::new(encode_profile(profile))
+fn decode_extensions(value: wire::Extensions) -> Extensions {
+    Extensions {
+        side_panel: value.side_panel,
+        cookie_bridge: value.cookie_bridge,
+    }
 }
 
-fn encode_profile(profile: Profile) -> wire::BrowserProfile {
+fn encode_profile(profile: Profile, lifecycle: Option<&Lifecycle>) -> wire::BrowserProfile {
+    let extension_state = match ExtensionState::observe(&profile, lifecycle) {
+        ExtensionState::Off => wire::ExtensionState::EXTENSION_STATE_OFF,
+        ExtensionState::Pending => wire::ExtensionState::EXTENSION_STATE_PENDING,
+        ExtensionState::Ready => wire::ExtensionState::EXTENSION_STATE_READY,
+        ExtensionState::SidePanelOnly => wire::ExtensionState::EXTENSION_STATE_SIDE_PANEL_ONLY,
+        ExtensionState::CookieBridgeOnly => {
+            wire::ExtensionState::EXTENSION_STATE_COOKIE_BRIDGE_ONLY
+        }
+        ExtensionState::Unavailable => wire::ExtensionState::EXTENSION_STATE_UNAVAILABLE,
+    };
     let proxy = match profile.proxy {
         Proxy::Direct => wire::ProxySelection {
             mode: wire::ProxyMode::PROXY_MODE_DIRECT,
@@ -200,6 +235,11 @@ fn encode_profile(profile: Profile) -> wire::BrowserProfile {
         profile_id: profile.profile_id.into(),
         display_name: profile.display_name.into(),
         proxy: Some(proxy),
+        extensions: Some(wire::Extensions {
+            side_panel: profile.extensions.side_panel,
+            cookie_bridge: profile.extensions.cookie_bridge,
+        }),
+        extension_state,
         revision: profile.revision,
         phase: match profile.phase {
             Phase::Stopped => wire::Phase::PHASE_STOPPED,

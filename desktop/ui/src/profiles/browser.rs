@@ -1,7 +1,7 @@
-use super::{Call, ClientError, Phase, Profile, Profiles, Request, Site};
+use super::{Call, ClientError, Destination, Phase, Profile, Profiles, Request};
 
-const FAILED: &str = "未能打开站点，请检查 Chrome 安装、资料目录和代理设置。";
-const UNSURE: &str = "暂时无法确认浏览器状态，请先手动关闭对应的 Chrome 窗口，再刷新列表。";
+const FAILED: &str = "未能打开站点，请检查浏览器安装、资料目录和代理设置。";
+const UNSURE: &str = "暂时无法确认浏览器状态，请先手动关闭对应的浏览器窗口，再刷新列表。";
 
 pub(super) struct Flight {
     serial: u64,
@@ -72,11 +72,13 @@ impl Profiles {
         &mut self,
         id: String,
         revision: i64,
-        site: Option<Site>,
+        site: Option<Destination>,
     ) -> Option<Request> {
         let p = self.find(&id)?;
         if self.form.is_some()
             || p.revision != revision
+            || (matches!(site, Some(Destination::Douyin | Destination::Xiaohongshu))
+                && !p.extensions.cookie_bridge)
             || (site.is_some() && !self.can_open(p))
             || (site.is_none() && !self.can_close(p))
         {
@@ -125,7 +127,7 @@ impl Profiles {
                     self.browser_errors
                         .insert(id, "请求结果未确认，请先检查浏览器窗口。");
                 } else if !flight.closing && !flight.checking && item.phase == Phase::Running {
-                    self.notice = Some("已请求打开站点，请在对应的 Chrome 窗口中完成登录。");
+                    self.notice = Some("已请求打开站点，请在对应的浏览器窗口中完成登录。");
                 }
                 *old = item;
             }
@@ -148,9 +150,9 @@ impl Profiles {
             }
             Err(_) => {
                 let error = if flight.checking {
-                    "状态核对失败，请刷新列表并检查 Chrome 窗口。"
+                    "状态核对失败，请刷新列表并检查浏览器窗口。"
                 } else if flight.closing {
-                    "未能关闭浏览器，请手动关闭对应的 Chrome 窗口并刷新。"
+                    "未能关闭浏览器，请手动关闭对应的浏览器窗口并刷新。"
                 } else {
                     FAILED
                 };

@@ -1,20 +1,41 @@
 use crate::accounts::{self, Site};
 use std::collections::HashMap;
 mod browser;
-use profile_client::{Client, ClientError, Phase, Profile, Proxy, new_id};
+use profile_client::{Client, ClientError, Extensions, Phase, Profile, Proxy, new_id};
+
+// Login shortcuts are browser destinations only. Account verification
+// accepts the narrower accounts::Site type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Destination {
+    Account(Site),
+    Douyin,
+    Xiaohongshu,
+}
+
+impl Destination {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Account(site) => site.key(),
+            Self::Douyin => "douyin",
+            Self::Xiaohongshu => "xiaohongshu",
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub(super) enum Action {
     Reload,
     Poll,
     Accounts(accounts::Action),
-    Browser(String, i64, Option<Site>),
+    Browser(String, i64, Option<Destination>),
     Outcome(String, u64, Result<Profile, ClientError>),
     New,
     Edit(String),
     Retire(String),
     Rename(String),
     Select(Proxy),
+    SidePanel(bool),
+    CookieBridge(bool),
     Cancel,
     Submit,
     Read,
@@ -44,6 +65,7 @@ pub(super) struct Form {
     pub id: String,
     pub name: String,
     pub proxy: Proxy,
+    pub extensions: Extensions,
     pub mode: Mode,
     pub issue: Option<Issue>,
 }
@@ -73,13 +95,14 @@ impl Form {
                 item.phase == Phase::Stopped
                     && item.display_name == self.name.trim()
                     && item.proxy == self.proxy
+                    && item.extensions == self.extensions
             }
     }
 }
 
 enum Call {
     List,
-    Browser(Profile, Option<Site>),
+    Browser(Profile, Option<Destination>),
     Check(String),
     Get(String),
     Write(Form),
@@ -109,9 +132,21 @@ impl Request {
             Call::List => return Action::Listed(self.serial, client.list().await),
             Call::Get(id) => client.get(&id).await,
             Call::Write(f) => match f.mode {
-                Mode::Create => client.create(&f.id, f.name.trim(), f.proxy).await,
+                Mode::Create => {
+                    client
+                        .create_with_extensions(&f.id, f.name.trim(), f.proxy, f.extensions)
+                        .await
+                }
                 Mode::Edit(revision) => {
-                    client.update(&f.id, revision, f.name.trim(), f.proxy).await
+                    client
+                        .update_with_extensions(
+                            &f.id,
+                            revision,
+                            f.name.trim(),
+                            f.proxy,
+                            f.extensions,
+                        )
+                        .await
                 }
                 Mode::Retire(revision) => client.delete(&f.id, revision).await,
             },
@@ -272,6 +307,7 @@ impl Profiles {
                             id: id.clone(),
                             name: item.display_name.clone(),
                             proxy: item.proxy.clone(),
+                            extensions: item.extensions,
                             mode: if matches!(action, Action::Retire(_)) {
                                 Mode::Retire(item.revision)
                             } else {
@@ -284,6 +320,7 @@ impl Profiles {
                         id: new_id(),
                         name: String::new(),
                         proxy: Proxy::Direct,
+                        extensions: Extensions::default(),
                         mode: Mode::Create,
                         issue: None,
                     }),
@@ -310,17 +347,17 @@ impl Profiles {
                     form.issue = None;
                 }
             }
-            Action::Rename(_) | Action::Select(_) if !self.busy() => {
-                let form = self.form.as_mut()?;
-                if form.editable() {
-                    if let Action::Rename(name) = action {
-                        form.name = name;
-                    } else if let Action::Select(proxy) = action {
-                        form.proxy = proxy;
-                    }
-                    if matches!(form.issue, Some(Issue::Retry(_))) {
-                        form.issue = None;
-                    }
+            _ if !self.busy() => {
+                let form = self.form.as_mut().filter(|form| form.editable())?;
+                match action {
+                    Action::Rename(name) => form.name = name,
+                    Action::Select(proxy) => form.proxy = proxy,
+                    Action::SidePanel(on) => form.extensions.side_panel = on,
+                    Action::CookieBridge(on) => form.extensions.cookie_bridge = on,
+                    _ => return None,
+                }
+                if matches!(form.issue, Some(Issue::Retry(_))) {
+                    form.issue = None;
                 }
             }
             _ => {}

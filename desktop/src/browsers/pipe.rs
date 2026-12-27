@@ -1,11 +1,13 @@
 //! Chrome DevTools Protocol over inherited descriptors. No debugging TCP port.
-use super::site::Site;
+use super::{engine::Engine, extension::Bundle, site::Site};
+use browser_lifecycle::ExtensionState;
+use profile_service::Profile;
 use serde_json::{Value, json};
 use std::{
     env,
     io::{self, BufRead, BufReader, Read, Write},
     net::SocketAddr,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc::{self, Receiver},
     thread,
@@ -17,27 +19,11 @@ pub(super) struct Chrome {
     writer: ChildStdin,
     replies: Receiver<Value>,
     sequence: u64,
+    bundle: Option<Bundle>,
+    extension: ExtensionState,
 }
 
 const LIMIT: u64 = 4 * 1024 * 1024;
-
-fn executable() -> io::Result<PathBuf> {
-    let path = env::var_os("MEDIA_DESKTOP_CHROME")
-        .map(PathBuf::from)
-        .or_else(|| {
-            [
-                "/usr/bin/google-chrome",
-                "/usr/bin/google-chrome-stable",
-                "/usr/bin/chromium",
-                "/usr/bin/chromium-browser",
-            ]
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|p| p.is_file())
-        })
-        .filter(|p| p.is_absolute() && p.is_file());
-    path.ok_or_else(|| io::Error::other("Chrome not installed"))
-}
 
 fn read_replies(reader: impl Read, replies: mpsc::SyncSender<Value>) {
     let mut stream = BufReader::new(reader);
@@ -61,49 +47,146 @@ fn read_replies(reader: impl Read, replies: mpsc::SyncSender<Value>) {
     }
 }
 
+#[cfg(not(windows))]
+fn pipe_command(launch: &Command) -> io::Result<Command> {
+    // Only static descriptor redirections are shell syntax.
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args([
+        "-c",
+        r#"exec "$@" 3<&0 4>&1 </dev/null >/dev/null"#,
+        "media-desktop",
+    ])
+    .arg(launch.get_program())
+    .args(launch.get_args());
+    Ok(cmd)
+}
+
+#[cfg(any(windows, test))]
+fn windows_arguments(launch: &Command) -> io::Result<String> {
+    // Our arguments are fixed flags, file paths and known HTTPS destinations.
+    // A quoted argument may not contain quotes or an escaping final backslash.
+    let args = launch
+        .get_args()
+        .map(|value| {
+            let text = value
+                .to_str()
+                .filter(|s| !s.contains(['"', '\n', '\r']) && !s.ends_with('\\'))
+                .ok_or_else(|| io::Error::other("invalid browser argument"))?;
+            Ok(format!("\"{text}\""))
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok(args.join(" "))
+}
+
+#[cfg(windows)]
+fn pipe_command(launch: &Command) -> io::Result<Command> {
+    use std::os::windows::process::CommandExt;
+    let powershell = super::system_tool(r"WindowsPowerShell\v1.0\powershell.exe")?;
+    let mut cmd = Command::new(powershell);
+    cmd.creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            include_str!("pipe_windows.ps1"),
+        ])
+        .env("DESKTOP_BROWSER_PROGRAM", launch.get_program())
+        .env("DESKTOP_BROWSER_ARGUMENTS", windows_arguments(launch)?);
+    Ok(cmd)
+}
+
+#[test]
+fn windows_paths_are_data_and_never_injected_into_script() -> io::Result<()> {
+    let mut launch = Command::new("chrome.exe");
+    launch.args([r"--user-data-dir=C:\本机 文件夹\A & B", "about:blank"]);
+    assert_eq!(
+        windows_arguments(&launch)?,
+        r#""--user-data-dir=C:\本机 文件夹\A & B" "about:blank""#
+    );
+    launch.arg("\"");
+    assert!(windows_arguments(&launch).is_err());
+    Ok(())
+}
+
 impl Chrome {
-    pub fn launch(dir: &Path, proxy: Option<SocketAddr>, url: &str) -> io::Result<Self> {
+    pub fn launch(
+        dir: &Path,
+        proxy: Option<SocketAddr>,
+        url: &str,
+        profile: &Profile,
+    ) -> io::Result<Self> {
+        let source = env::var_os("MEDIA_DESKTOP_COOKIEBRIDGE_DIR").map(std::path::PathBuf::from);
+        Self::launch_with_source(dir, proxy, url, profile, source.as_deref())
+    }
+
+    pub(super) fn launch_with_source(
+        dir: &Path,
+        proxy: Option<SocketAddr>,
+        url: &str,
+        profile: &Profile,
+        source: Option<&Path>,
+    ) -> io::Result<Self> {
+        let engine = Engine::select(dir)?;
+        let bundle = profile.extensions.enabled().then(|| {
+            Bundle::prepare(
+                dir,
+                &profile.display_name,
+                profile.extensions,
+                engine.chromium,
+                source,
+            )
+        });
+        let extension = if bundle.is_some() {
+            ExtensionState::Pending
+        } else {
+            ExtensionState::Off
+        };
         let mut dir_flag = std::ffi::OsString::from("--user-data-dir=");
         dir_flag.push(dir);
-        // Only the static descriptor redirections are interpreted by /bin/sh.
-        // Executable and browser arguments are separate literal argv entries.
-        let mut cmd = Command::new("/bin/sh");
-        cmd.args([
-            "-c",
-            r#"exec "$@" 3<&0 4>&1 </dev/null >/dev/null"#,
-            "media-desktop",
-        ])
-        .arg(executable()?)
-        .arg(dir_flag)
-        .args([
+        let mut launch = Command::new(&engine.program);
+        launch.arg(dir_flag).args([
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-background-mode",
             "--disable-background-networking",
             "--disable-sync",
             "--remote-debugging-pipe",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-        for (key, _) in env::vars_os() {
-            if key.to_string_lossy().starts_with("MEDIA_") || key == "CATALOG_WORKER_TOKEN" {
-                cmd.env_remove(key);
-            }
+        ]);
+        if let Some(flag) = bundle.as_ref().and_then(Bundle::flag) {
+            launch.arg(flag);
         }
         match proxy {
             Some(address) => {
-                cmd.arg(format!("--proxy-server=http://{address}")).args([
-                    "--proxy-bypass-list=<-loopback>",
-                    "--disable-quic",
-                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-                ]);
+                launch
+                    .arg(format!("--proxy-server=http://{address}"))
+                    .args([
+                        "--proxy-bypass-list=<-loopback>",
+                        "--disable-quic",
+                        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                    ]);
             }
             None => {
-                cmd.arg("--no-proxy-server");
+                launch.arg("--no-proxy-server");
             }
         }
-        let mut child = cmd.arg(url).spawn()?;
+        launch.arg(url);
+        let mut cmd = pipe_command(&launch)?;
+        for (key, _) in env::vars_os() {
+            if key
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("MEDIA_")
+                || key.eq_ignore_ascii_case("CATALOG_WORKER_TOKEN")
+            {
+                cmd.env_remove(key);
+            }
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
         let reader = child
             .stdout
             .take()
@@ -121,21 +204,32 @@ impl Chrome {
             writer,
             replies,
             sequence: 0,
+            extension,
+            bundle,
         })
     }
 
     pub fn exited(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(Some(_)))
     }
+    pub fn extension_state(&self) -> ExtensionState {
+        self.extension
+    }
     pub fn ready(&mut self) -> bool {
-        self.call(
-            "Browser.getVersion",
-            json!({}),
-            None,
-            Duration::from_secs(12),
-        )
-        .is_some_and(|v| v["product"].is_string())
-            && !self.exited()
+        let ready = self
+            .call(
+                "Browser.getVersion",
+                json!({}),
+                None,
+                Duration::from_secs(12),
+            )
+            .is_some_and(|v| v["product"].is_string())
+            && !self.exited();
+        if ready && let Some(bundle) = self.bundle.take() {
+            self.extension = bundle.verify(self);
+            self.bundle = Some(bundle);
+        }
+        ready && !self.exited()
     }
 
     pub fn close(&mut self) {

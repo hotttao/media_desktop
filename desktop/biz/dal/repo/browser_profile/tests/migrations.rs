@@ -1,10 +1,11 @@
-use profile_domain::Repository;
+use profile_domain::{Extensions, Phase, Repository};
 use profile_repo::SqliteProfiles;
 use rusqlite::Connection;
 use tempfile::tempdir;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const PROFILES: &str = include_str!("../../../../../migrations/0001_browser_profiles.sql");
+const ACCOUNTS: &str = include_str!("../../../../../migrations/0002_site_accounts.sql");
 const ID: &str = "0123456789abcdef0123456789abcdef";
 
 fn version(db: &Connection) -> rusqlite::Result<i64> {
@@ -13,7 +14,7 @@ fn version(db: &Connection) -> rusqlite::Result<i64> {
 
 #[test]
 fn unversioned_tables_and_unknown_versions_are_preserved() -> TestResult {
-    for unsupported in [0, 3] {
+    for unsupported in [0, 4] {
         let root = tempdir()?;
         let path = root.path().join("desktop.sqlite3");
         let db = Connection::open(&path)?;
@@ -58,8 +59,59 @@ fn failed_second_script_rolls_back_then_resumes_from_committed_first_script() ->
         let repo = SqliteProfiles::open(&path)?;
         assert_eq!(repo.get(ID)?.display_name, "keep");
         let db = Connection::open(&path)?;
-        assert_eq!(version(&db)?, 2);
+        assert_eq!(version(&db)?, 3);
         assert!(db.table_exists(None, "site_accounts")?);
+    }
+    Ok(())
+}
+
+#[test]
+fn v2_upgrade_is_atomic_and_preserves_running_profiles_and_bindings() -> TestResult {
+    let root = tempdir()?;
+    let path = root.path().join("desktop.sqlite3");
+    let db = Connection::open(&path)?;
+    db.execute_batch(PROFILES)?;
+    db.execute_batch(ACCOUNTS)?;
+    db.execute(
+        "INSERT INTO browser_profiles (profile_id,display_name,proxy_mode,revision,phase)
+         VALUES (?1,'active','direct',1,'stopped')",
+        [ID],
+    )?;
+    db.execute(
+        "UPDATE browser_profiles SET revision=2, phase='starting', session_id=?1",
+        [ID],
+    )?;
+    db.execute_batch("UPDATE browser_profiles SET revision=3, phase='running';")?;
+    db.execute(
+        "INSERT INTO site_accounts VALUES (?1,?1,'doubao','fixture',1,0,?1,'matched',1)",
+        [ID],
+    )?;
+    db.execute_batch(
+        "CREATE TRIGGER browser_profile_extensions_stopped BEFORE UPDATE ON browser_profiles
+         BEGIN SELECT 1; END;",
+    )?;
+    assert!(SqliteProfiles::open(&path).is_err());
+    assert_eq!(version(&db)?, 2);
+    for column in ["side_panel", "cookie_bridge"] {
+        assert!(
+            db.prepare(&format!("SELECT {column} FROM browser_profiles"))
+                .is_err()
+        );
+    }
+    db.execute_batch("DROP TRIGGER browser_profile_extensions_stopped;")?;
+    for _ in 0..2 {
+        let repo = SqliteProfiles::open(&path)?;
+        let profile = repo.get(ID)?;
+        assert_eq!(version(&db)?, 3);
+        assert_eq!(profile.extensions, Extensions::default());
+        assert_eq!((profile.revision, profile.phase), (3, Phase::Running));
+        assert_eq!(profile.session_id.as_deref(), Some(ID));
+        let bound: String = db.query_row(
+            "SELECT profile_id FROM site_accounts WHERE revoked=0",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(bound, ID);
     }
     Ok(())
 }
@@ -84,6 +136,6 @@ fn concurrent_first_open_installs_once() -> TestResult {
             .list()?
             .is_empty()
     );
-    assert_eq!(version(&Connection::open(&path)?)?, 2);
+    assert_eq!(version(&Connection::open(&path)?)?, 3);
     Ok(())
 }

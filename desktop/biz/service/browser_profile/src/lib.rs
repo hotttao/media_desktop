@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use profile_domain::{Change, Settings, validate_id};
-pub use profile_domain::{Error, ErrorKind, Phase, Profile, Proxy, Repository, validate_node_ref};
+pub use profile_domain::{
+    Error, ErrorKind, Extensions, Phase, Profile, Proxy, Repository, validate_node_ref,
+};
 
 #[derive(Clone)]
 pub struct ProfileService {
@@ -15,7 +17,18 @@ impl ProfileService {
     }
 
     pub fn create(&self, id: &str, name: &str, proxy: Proxy) -> Result<Profile, Error> {
-        let profile = Profile::new(id, Settings::new(name, proxy, &self.nodes)?)?;
+        self.create_with_extensions(id, name, proxy, Extensions::default())
+    }
+
+    pub fn create_with_extensions(
+        &self,
+        id: &str,
+        name: &str,
+        proxy: Proxy,
+        extensions: Extensions,
+    ) -> Result<Profile, Error> {
+        let settings = Settings::new(name, proxy, &self.nodes)?.with_extensions(extensions);
+        let profile = Profile::new(id, settings)?;
         self.repo.insert(&profile)?;
         Ok(profile)
     }
@@ -36,8 +49,22 @@ impl ProfileService {
         name: &str,
         proxy: Proxy,
     ) -> Result<Profile, Error> {
+        self.update_with_extensions(id, expected, name, proxy, None)
+    }
+
+    pub fn update_with_extensions(
+        &self,
+        id: &str,
+        expected: i64,
+        name: &str,
+        proxy: Proxy,
+        extensions: Option<Extensions>,
+    ) -> Result<Profile, Error> {
         validate_target(id, expected)?;
-        let settings = Settings::new(name, proxy, &self.nodes)?;
+        let mut settings = Settings::new(name, proxy, &self.nodes)?;
+        if let Some(selected) = extensions {
+            settings = settings.with_extensions(selected);
+        }
         self.repo.change(id, expected, Change::Replace(settings))
     }
 

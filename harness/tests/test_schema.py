@@ -62,6 +62,31 @@ class ProfileSchema(LocalSchema):
         self.assertEqual(self.execute(start, (second, profile, 4)).rowcount, 1)
         self.assertEqual(self.execute(release, (profile, first, 5)).rowcount, 0)
 
+    def test_extensions_are_booleans_and_can_only_change_between_stopped_snapshots(self):
+        profile, session = "a" * 32, "1" * 32
+        for column in ("side_panel", "cookie_bridge"):
+            for invalid in (None, -1, 2, 0.5, "true"):
+                with self.subTest(column=column, invalid=invalid):
+                    self.reject(f"UPDATE browser_profiles SET {column}=?, revision=2 WHERE profile_id=?",
+                                invalid, profile)
+        self.reject("UPDATE browser_profiles SET side_panel=1 WHERE profile_id=?", profile)
+        self.reject("""UPDATE browser_profiles SET phase='retired', cookie_bridge=1, revision=2
+                       WHERE profile_id=?""", profile)
+        self.reject("""UPDATE browser_profiles SET phase='starting', session_id=?, side_panel=1,
+                       revision=2 WHERE profile_id=?""", session, profile)
+        self.execute("""UPDATE browser_profiles SET phase='starting', session_id=?,
+                        revision=2 WHERE profile_id=?""", (session, profile))
+        self.reject("""UPDATE browser_profiles SET phase='running', cookie_bridge=1,
+                       revision=3 WHERE profile_id=?""", profile)
+        self.reject("""UPDATE browser_profiles SET phase='stopped', session_id=NULL,
+                       side_panel=1, revision=3 WHERE profile_id=?""", profile)
+        self.execute("""UPDATE browser_profiles SET phase='stopped', session_id=NULL,
+                        revision=3 WHERE profile_id=?""", (profile,))
+        self.execute("""UPDATE browser_profiles SET side_panel=1, cookie_bridge=1,
+                        revision=4 WHERE profile_id=?""", (profile,))
+        self.assertEqual(self.execute("""SELECT side_panel, cookie_bridge FROM browser_profiles
+                                         ORDER BY profile_id""").fetchall(), [(1, 1), (0, 0)])
+
     def test_retirement_is_terminal(self):
         profile = "a" * 32
         self.reject("UPDATE browser_profiles SET display_name='x' WHERE profile_id=?", profile)

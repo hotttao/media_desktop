@@ -11,6 +11,7 @@ pub(super) enum Glyph {
     Help,
     Sliders,
     Panel,
+    Extensions,
     Refresh,
     Plus,
     Search,
@@ -45,6 +46,9 @@ pub(super) fn glyph<M: 'static>(kind: Glyph, size: u32, color: Color) -> Element
         }
         Sliders => {
             "M3 6h3m6 0h9M3 12h10m6 0h2M3 18h5m6 0h7M11 6a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 1 1 4.4 0ZM18.4 12a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 1 1 4.4 0ZM13 18a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 1 1 4.4 0Z"
+        }
+        Extensions => {
+            "M4 6h5V5a3 3 0 1 1 6 0v1h4v5h1a2.5 2.5 0 0 1 0 5h-1v5h-5v-1a2.5 2.5 0 0 0-5 0v1H4v-5h1a2.5 2.5 0 0 0 0-5H4Z"
         }
         Panel => "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM9 4v16",
         Refresh => "M20.5 10A8.5 8.5 0 1 0 19 17M20.5 4v6h-6",

@@ -10,6 +10,8 @@ fn profile() -> Profile {
         proxy: Proxy::Direct,
         phase: Phase::Running,
         session_id: Some("now".into()),
+        extensions: profile_client::Extensions::default(),
+        extension_state: profile_client::ExtensionState::Off,
     }
 }
 

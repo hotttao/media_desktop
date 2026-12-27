@@ -57,6 +57,9 @@ fn verify(root: &Path, node: &Node, site: Site) -> io::Result<bool> {
     if !status.starts_with("HTTP/1.") || status.split_whitespace().nth(1) != Some("200") {
         return Ok(false);
     }
+    #[cfg(windows)]
+    let mut cmd = Command::new(super::system_tool("curl.exe")?);
+    #[cfg(not(windows))]
     let mut cmd = Command::new("/usr/bin/curl");
     cmd.env_clear()
         .args([

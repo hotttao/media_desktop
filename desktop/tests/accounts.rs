@@ -18,20 +18,26 @@ use std::{
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
-struct NoBrowser;
-impl BrowserDriver for NoBrowser {
+struct StubDriver(Option<String>);
+impl BrowserDriver for StubDriver {
     fn reserve(&self, _: &Profile) -> Result<(), Error> {
         Err(ErrorKind::Precondition.into())
     }
     fn release(&self, _: &Profile) {}
-    fn owns(&self, _: &Profile) -> bool {
-        false
+    fn owns(&self, profile: &Profile) -> bool {
+        self.0.is_some() && self.0 == profile.session_id
+    }
+    fn extension_state(&self, profile: &Profile) -> browser_lifecycle::ExtensionState {
+        assert!(self.owns(profile));
+        browser_lifecycle::ExtensionState::Ready
     }
     fn launch(&self, _: &Profile, _: &str) -> RunState {
         panic!("no launches in account tests")
     }
-    fn open_site(&self, _: &Profile, _: &str) -> RunState {
-        panic!("no navigation in account tests")
+    fn open_site(&self, profile: &Profile, site: &str) -> RunState {
+        assert!(self.owns(profile));
+        assert!(matches!(site, "douyin" | "xiaohongshu"));
+        RunState::Running
     }
     fn stop(&self, _: &Profile) -> RunState {
         RunState::Stopped
@@ -111,7 +117,10 @@ impl Fixture {
 
     async fn serve(&self) -> Result<(ManagementServer, Client), Failure> {
         let token = format!("{}{}", new_id(), new_id());
-        let lifecycle = Arc::new(Lifecycle::new(self.profiles.clone(), Arc::new(NoBrowser)));
+        let lifecycle = Arc::new(Lifecycle::new(
+            self.profiles.clone(),
+            Arc::new(StubDriver(None)),
+        ));
         let server = ManagementServer::start_full(
             self.profiles.clone(),
             token.clone(),
@@ -302,4 +311,75 @@ async fn concurrent_bindings_respect_both_unique_keys() -> Result<(), Failure> {
     assert_eq!(one.list(&pa).await?.len() + two.list(&pb).await?.len(), 1);
     first.shutdown().await?;
     second.shutdown().await
+}
+
+#[tokio::test]
+async fn extensions_follow_the_owned_session_and_login_only_sites_cannot_be_inspected()
+-> Result<(), Failure> {
+    use profile_client::{
+        Client as Profiles, ClientError as ProfileError, ExtensionState, Extensions, Proxy as Exit,
+    };
+    let tmp = tempfile::tempdir()?;
+    let f = Fixture::open(tmp.path())?;
+    let id = new_id();
+    let session = new_id();
+    let token = format!("{}{}", new_id(), new_id());
+    let owner = Arc::new(StubDriver(Some(session.clone())));
+    let server = ManagementServer::start_full(
+        f.profiles.clone(),
+        token.clone(),
+        Arc::new(Lifecycle::new(f.profiles.clone(), owner)),
+        f.workflow.clone(),
+    )
+    .await?;
+    let profiles = Profiles::new(server.port(), token.clone());
+    let accounts = Client::new(server.port(), token);
+    let extensions = Extensions {
+        side_panel: true,
+        cookie_bridge: true,
+    };
+    profiles
+        .create_with_extensions(&id, "local", Exit::Direct, extensions)
+        .await?;
+    let starting = f.profiles.begin_start(&id, 1, &session)?;
+    assert_eq!(
+        profiles.get(&id).await?.extension_state,
+        ExtensionState::Pending
+    );
+    let running = f.profiles.report(&starting, Phase::Running)?;
+    let observed = profiles.get(&id).await?;
+    assert_eq!(observed.extension_state, ExtensionState::Ready);
+    assert_eq!(observed.revision, running.revision);
+    assert_eq!(
+        profiles.list().await?.as_slice(),
+        std::slice::from_ref(&observed)
+    );
+    assert_eq!(
+        profiles
+            .update_with_extensions(&id, 3, "local", Exit::Direct, Extensions::default())
+            .await,
+        Err(ProfileError::Precondition)
+    );
+    for site in ["douyin", "xiaohongshu"] {
+        assert_eq!(profiles.open(&id, 3, &session, site).await?, observed);
+        assert_eq!(
+            accounts.inspect(&id, &session, site).await,
+            Err(ClientError::Precondition)
+        );
+    }
+    assert_eq!(
+        profiles.open(&id, 3, &session, "https://invalid").await,
+        Err(ProfileError::Invalid)
+    );
+    let stopped = f.profiles.report(&running, Phase::Stopped)?;
+    let after_stop = profiles.get(&id).await?;
+    assert_eq!(after_stop.extension_state, ExtensionState::Pending);
+    assert_eq!(after_stop.extensions, extensions);
+    let next = f.profiles.begin_start(&id, stopped.revision, &new_id())?;
+    f.profiles.report(&next, Phase::Running)?;
+    assert_eq!(
+        profiles.get(&id).await?.extension_state,
+        ExtensionState::Unavailable
+    );
+    server.shutdown().await
 }

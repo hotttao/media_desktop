@@ -1,4 +1,5 @@
 use super::*;
+use profile_client::ExtensionState;
 
 fn item(id: &str, name: &str, revision: i64) -> Profile {
     Profile {
@@ -8,6 +9,8 @@ fn item(id: &str, name: &str, revision: i64) -> Profile {
         revision,
         phase: Phase::Stopped,
         session_id: None,
+        extensions: Extensions::default(),
+        extension_state: ExtensionState::Off,
     }
 }
 
@@ -92,6 +95,102 @@ fn empty_list_create_validates_unicode_and_repeated_clicks_cannot_duplicate_a_wr
     assert!(state.form.is_none());
     local(&mut state, Action::New);
     assert_ne!(draft(&state).id, id);
+}
+
+#[test]
+fn extension_switches_are_independent_and_scoped_to_the_saved_browser() {
+    let mut state = loaded(vec![item("old", "旧配置", 1)]);
+    local(&mut state, Action::New);
+    let id = draft(&state).id.clone();
+    assert_eq!(draft(&state).extensions, Extensions::default());
+    local(&mut state, Action::Rename("A".into()));
+    local(&mut state, Action::CookieBridge(true));
+    assert!(!draft(&state).extensions.side_panel);
+    local(&mut state, Action::SidePanel(true));
+    let both = Extensions {
+        side_panel: true,
+        cookie_bridge: true,
+    };
+    let create = dispatch(&mut state, Action::Submit);
+    assert!(matches!(create.call, Call::Write(f) if f.extensions == both));
+    local(&mut state, Action::SidePanel(false));
+    local(&mut state, Action::CookieBridge(false));
+    assert_eq!(draft(&state).extensions, both);
+    let mut saved = item(&id, "A", 1);
+    saved.extensions = both;
+    saved.extension_state = ExtensionState::Pending;
+    local(&mut state, Action::Snapshot(create.serial, Ok(saved)));
+    assert!(state.form.is_none());
+    local(&mut state, Action::Edit(id.clone()));
+    assert_eq!(draft(&state).extensions, both);
+    local(&mut state, Action::CookieBridge(false));
+    local(&mut state, Action::Cancel);
+    local(&mut state, Action::Edit(id.clone()));
+    assert_eq!(draft(&state).extensions, both);
+    local(&mut state, Action::CookieBridge(false));
+    let edit = dispatch(&mut state, Action::Submit);
+    assert!(
+        matches!(edit.call, Call::Write(f) if f.mode == Mode::Edit(1)
+        && f.extensions.side_panel && !f.extensions.cookie_bridge)
+    );
+    let mut changed = item(&id, "A", 2);
+    changed.extensions.side_panel = true;
+    changed.extension_state = ExtensionState::Pending;
+    local(&mut state, Action::Snapshot(edit.serial, Ok(changed)));
+    local(&mut state, Action::Edit("old".into()));
+    assert_eq!(draft(&state).extensions, Extensions::default());
+    local(&mut state, Action::Cancel);
+    local(&mut state, Action::New);
+    assert_eq!(draft(&state).extensions, Extensions::default());
+}
+
+#[test]
+fn lost_reply_with_different_extensions_requires_review_before_rebase() {
+    let mut state = loaded(vec![item("a", "A", 1)]);
+    local(&mut state, Action::Edit("a".into()));
+    local(&mut state, Action::CookieBridge(true));
+    let write = dispatch(&mut state, Action::Submit);
+    let read = dispatch(
+        &mut state,
+        Action::Snapshot(write.serial, Err(ClientError::Timeout)),
+    );
+    local(
+        &mut state,
+        Action::Snapshot(read.serial, Ok(item("a", "A", 2))),
+    );
+    assert_eq!(draft(&state).issue, Some(Issue::Review));
+    assert!(draft(&state).extensions.cookie_bridge);
+    local(&mut state, Action::Submit);
+    local(&mut state, Action::UseLatest);
+    let retry = dispatch(&mut state, Action::Submit);
+    assert!(
+        matches!(retry.call, Call::Write(f) if f.mode == Mode::Edit(2)
+        && f.extensions.cookie_bridge)
+    );
+}
+
+#[test]
+fn login_shortcuts_require_cookie_bridge_and_allow_manual_use_if_loading_failed() {
+    let mut p = item("a", "A", 1);
+    p.extensions.side_panel = true;
+    p.extension_state = ExtensionState::Pending;
+    let mut state = loaded(vec![p]);
+    for (site, key) in [
+        (Destination::Douyin, "douyin"),
+        (Destination::Xiaohongshu, "xiaohongshu"),
+    ] {
+        let open = Action::Browser("a".into(), 1, Some(site));
+        local(&mut state, open);
+        let mut running = active("b", Phase::Running, 3);
+        running.extensions.cookie_bridge = true;
+        running.extension_state = ExtensionState::Unavailable;
+        let mut enabled = loaded(vec![running.clone()]);
+        let open = Action::Browser("b".into(), 3, Some(site));
+        let request = dispatch(&mut enabled, open.clone());
+        assert!(matches!(request.call, Call::Browser(p, Some(destination))
+            if p == running && destination.key() == key));
+        local(&mut enabled, open);
+    }
 }
 
 #[test]
@@ -349,9 +448,11 @@ fn active(id: &str, phase: Phase, revision: i64) -> Profile {
 #[test]
 fn lifecycle_uses_the_current_session_and_does_not_mark_starting_as_ready() {
     let mut state = loaded(vec![item("a", "A", 1)]);
-    let open = Action::Browser("a".into(), 1, Some(Site::Doubao));
+    let open = Action::Browser("a".into(), 1, Some(Destination::Account(Site::Doubao)));
     let start = dispatch(&mut state, open.clone());
-    assert!(matches!(start.call,Call::Browser(p,Some(Site::Doubao)) if p.session_id.is_none()));
+    assert!(
+        matches!(start.call,Call::Browser(p,Some(Destination::Account(Site::Doubao))) if p.session_id.is_none())
+    );
     local(&mut state, open);
     local(&mut state, Action::Edit("a".into()));
     assert!(state.form.is_none());
@@ -372,8 +473,13 @@ fn lifecycle_uses_the_current_session_and_does_not_mark_starting_as_ready() {
         Action::Listed(poll.serial, Ok(vec![running.clone()])),
     );
     assert_eq!(state.poll_seconds(), Some(4));
-    let site = dispatch(&mut state, Action::Browser("a".into(), 3, Some(Site::Muse)));
-    assert!(matches!(site.call,Call::Browser(p,Some(Site::Muse)) if p==running));
+    let site = dispatch(
+        &mut state,
+        Action::Browser("a".into(), 3, Some(Destination::Account(Site::Muse))),
+    );
+    assert!(
+        matches!(site.call,Call::Browser(p,Some(Destination::Account(Site::Muse))) if p==running)
+    );
     local(
         &mut state,
         Action::Outcome("a".into(), site.serial, Ok(running.clone())),
@@ -426,7 +532,7 @@ fn one_browser_timeout_cannot_discard_another_profiles_edit() {
     let mut state = loaded(vec![item("a", "A", 1), item("b", "B", 1)]);
     let open = dispatch(
         &mut state,
-        Action::Browser("a".into(), 1, Some(Site::Doubao)),
+        Action::Browser("a".into(), 1, Some(Destination::Account(Site::Doubao))),
     );
     local(&mut state, Action::Edit("b".into()));
     local(&mut state, Action::Rename("草稿".into()));
@@ -475,7 +581,11 @@ fn failure_and_unconfirmed_occupation_are_visible_and_do_not_fall_back_to_direct
     for id in ["b", "c"] {
         local(
             &mut state,
-            Action::Browser(id.into(), if id == "c" { 3 } else { 1 }, Some(Site::Doubao)),
+            Action::Browser(
+                id.into(),
+                if id == "c" { 3 } else { 1 },
+                Some(Destination::Account(Site::Doubao)),
+            ),
         );
     }
     local(&mut state, Action::Retire("c".into()));

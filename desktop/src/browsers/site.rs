@@ -20,6 +20,18 @@ impl Site {
                 origin: "https://www.doubao.com",
                 home: "https://www.doubao.com/chat/",
             }),
+            "douyin" => Some(Self {
+                key: "douyin",
+                host: "www.douyin.com",
+                origin: "https://www.douyin.com",
+                home: "https://www.douyin.com/",
+            }),
+            "xiaohongshu" => Some(Self {
+                key: "xiaohongshu",
+                host: "www.xiaohongshu.com",
+                origin: "https://www.xiaohongshu.com",
+                home: "https://www.xiaohongshu.com/explore",
+            }),
             "muse" => Some(Self {
                 key: "muse",
                 host: "muse.ai",
@@ -43,6 +55,9 @@ impl Site {
     // Check the top-level origin again inside an isolated execution world to
     // guard against navigation between enumeration and evaluation.
     pub fn observe(self, chrome: &mut Chrome) -> Option<Observation> {
+        if !matches!(self.key, "doubao" | "muse") {
+            return None;
+        }
         let pages = chrome.pages(self)?;
         let [id] = pages.as_slice() else { return None };
         let target = chrome.request(

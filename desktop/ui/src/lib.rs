@@ -331,6 +331,8 @@ mod tests {
             proxy: Proxy::Direct,
             phase: Phase::Stopped,
             session_id: None,
+            extensions: profile_client::Extensions::default(),
+            extension_state: profile_client::ExtensionState::Off,
         });
         app.workspace.select(id.clone());
         let proxy = Proxy::Clash("node-a".into());
