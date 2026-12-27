@@ -98,3 +98,7 @@ ExtensionSelection 是两个独立开关组成的值对象。新建缺省关闭�
 - 无上游领域依赖。账号管理引用 profile_id，配置不持有账号集合。
 - 参与的 Workflow 为[浏览器启停与恢复](../../workflow/0001-browser-lifecycle/browser-lifecycle.md)及[站点操作](../../workflow/0003-site-execution/site-execution.md)。
 - [术语](../../CONTEXT.md)包括 BrowserProfile、ProxySelection、BrowserSession。
+
+### 浏览器程序显示
+
+BrowserProfile 的只读视图按已有资料目录的引擎标记返回系统 Chrome、受管 Chromium 或未确定。没有标记不推断程序，不改旧数据。站点按钮仅选择目标页面，不能更换已确定的浏览器程序。
