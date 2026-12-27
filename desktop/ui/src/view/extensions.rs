@@ -52,7 +52,7 @@ pub(super) fn fields(options: Extensions, editable: bool) -> Element<'static, Ac
         choice(
             Glyph::Panel,
             "侧边栏",
-            "快捷访问站点、保存草稿和复制提示词",
+            "Muse 多图视频、站点快捷入口和本地草稿",
             options.side_panel,
             Action::SidePanel
         ),

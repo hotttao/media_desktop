@@ -6,6 +6,6 @@
 | [桌面工作台改版](0001_desktop/0002_workspace.md) | [界面规格](../spec/0001_desktop/0004_workspace.md) | 2026-12-27 | 2026-12-27 | 已完成，[查看界面验收](../review/desktop/workspace/README.md) |
 | [扩展与侧边栏](0001_desktop/0003_extensions.md) | [CookieBridge](../spec/0001_desktop/0005_embedded-browser.md#cookiebridge) | 2026-12-27 | 2026-12-27 | [桌面端 Linux 已验收](../review/desktop/extensions/README.md)，另两端及原插件平台联调待验收 |
 | [代理节点](0001_desktop/0004_proxy-refresh.md) | [Clash](../spec/0001_desktop/0006_proxy-refresh.md) | 2026-12-27 | 2026-12-27 | [Linux 订阅更新、启动核对和出口隔离已验收](../review/desktop/proxy-refresh/README.md)，其他平台待测 |
-| [Muse 多图视频](0001_desktop/0005_muse-video.md) | [站点操作](../spec/0001_desktop/0007_muse-video.md) | 2026-12-27 | 2026-12-27 | 进行中 |
+| [Muse 多图视频](0001_desktop/0005_muse-video.md) | [站点操作](../spec/0001_desktop/0007_muse-video.md) | 2026-12-27 | 2026-12-27 | [Linux 多图准备及站内确认](../review/desktop/muse-video/README.md)，其他平台待测 |
 
 每次验收在对应清单项记录提交号和证据。改动业务规则时先同步领域设计和规格，再更新计划。

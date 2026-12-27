@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Media Desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "工作台侧边栏 · 本地创作任务和站点快捷入口",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6STHaM+pQYksrx2redt1RjYhWLSy0mdh4ED4s3aZw7b8uBu7MT5sTDvWk5HHmNW5AcDydNZXUagDCKHui3eYvmm7sZ6Ug2pUbGzweBx8JJZy5u/rnGq9bpy3Zkj+UNqsp2Nqn8Wa2/7uE1vDKKsNR8m/OqXr8+Q1HpTFlcdcn6c55f7pWwO63QadN7TFWkTNQ3XSCJHo3byLsSJTg6GWFUVy/+OD45WLgqRyxED5EquDaeP2rnic8N8LXS+aL/9e9GM1gCWr060EwUeTdjjxrFICBb218O26UDi3D2ycdsDLUOsUybSElPj+CbuC6ZidXosUutESv1x76NJMVCxxHwIDAQAB",
@@ -10,7 +10,8 @@
   },
   "permissions": [
     "storage",
-    "sidePanel"
+    "sidePanel",
+    "scripting"
   ],
   "background": {
     "service_worker": "background.js"
@@ -23,6 +24,9 @@
     "default_path": "panel.html"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' data:; base-uri 'none'"
-  }
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' data: blob:; base-uri 'none'"
+  },
+  "optional_host_permissions": [
+    "https://muse.ai/*"
+  ]
 }

@@ -6,7 +6,10 @@
   <title>Media Desktop</title>
   <link rel="stylesheet" href="panel.css">
   <script src="config.js" defer></script>
+  <script src="muse.js" defer></script>
+  <script src="muse-page.js" defer></script>
   <script src="panel.js" defer></script>
+  <script src="muse-panel.js" defer></script>
 </head>
 <body>
   <header>
@@ -31,6 +34,13 @@
   </header>
   <main>
     <section id="task" hidden aria-labelledby="task-heading">
+      <div class="modes" role="group" aria-label="创作类型">
+        <button id="draft-tab" aria-pressed="true">本地草稿</button>
+        <button id="muse-tab" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="11" height="12" rx="2"/><path d="M13 8l5-3v10l-5-3"/></svg>
+          Muse 视频
+        </button>
+      </div>
       <div class="row">
         <h2 id="task-heading">本地任务</h2>
         <span id="draft-status" role="status"></span>
@@ -38,13 +48,23 @@
       <div class="card editor">
         <label for="title">任务标题</label>
         <input id="title" type="text" maxlength="128" placeholder="为这次创作命名" disabled>
+        <section id="references" hidden>
+          <div class="row">
+            <h3>参考图 <span id="count">0 / 8</span></h3>
+            <button id="clear-images" class="quiet" disabled>移除全部</button>
+          </div>
+          <input id="image-files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+          <div id="thumbnails"></div>
+          <button id="add-images"><span aria-hidden="true">＋</span>添加参考图</button>
+          <p class="caption">拖入或选择 2–8 张 JPG、PNG 或 WebP。单张最多 8 MB，合计 24 MB。</p>
+        </section>
         <div class="row">
           <label for="prompt">提示词</label>
           <button id="copy" class="quiet" disabled>
             <svg viewBox="0 0 20 20" aria-hidden="true">
               <rect x="7" y="7" width="10" height="11" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1v1"/>
             </svg>
-            复制
+            <span id="copy-label">复制</span>
           </button>
         </div>
         <textarea id="prompt" maxlength="16000" rows="5" placeholder="写下画面、动作和镜头细节，复制后粘贴到创作网站。" disabled></textarea>
@@ -53,6 +73,12 @@
           <button id="save" class="primary" disabled>保存草稿</button>
         </div>
         <p id="task-message" role="status"></p>
+        <section id="muse-submit" hidden>
+          <p class="caption">请打开 Muse 空白对话。草稿只保存文字，关闭侧栏后需要重新选图。</p>
+          <button class="primary" id="prepare-video" disabled>上传并填入 Muse</button>
+          <p id="muse-message" role="status"></p>
+          <p class="caption" id="muse-notice">图片会上传到当前 Muse 账号。请核对附件和用量后，在网页点击发送。</p>
+        </section>
       </div>
       <nav aria-label="创作网站">
         <a class="card" href="https://www.doubao.com/chat/" target="_blank" rel="noopener noreferrer">

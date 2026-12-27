@@ -10,7 +10,7 @@
 
 1. 用户选「工作账号 → 豆包」。已有对应标签就切回，没有就打开。豆包和 Muse 仍可共用同一配置，第二个豆包账号使用另一配置。登录是否有效由网站决定。
 2. 建议工作台在本地展示本次素材、可复制的提示词和结果导入入口。用户在 Chrome 原生页面选素材、核对模型和权益、提交，选择下载好的文件交回工作台。该流程无需识别网页控件，网页改版后仍可使用。导入时核对任务归属和文件，人工导入不代表已经核实指定模型。
-3. 本次已把本地任务草稿放进 [Chrome 侧边栏](https://developer.chrome.com/docs/extensions/reference/api/sidePanel)。这样页面和任务同窗并排，主窗口仍由 Chrome 管理。用户点击扩展打开侧栏，仅展示当前配置的草稿。扩展需安装和维护，可通过 [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 连接受限的本机辅助进程。每份配置单独配对，禁止把本机管理凭证、通用浏览器控制权或其他配置的任务交给扩展。仅管理普通浏览器时无需扩展。
+3. 本次已把本地任务草稿放进 [Chrome 侧边栏](https://developer.chrome.com/docs/extensions/reference/api/sidePanel)。这样页面和任务同窗并排，主窗口仍由 Chrome 管理。用户点击扩展打开侧栏，展示当前配置的草稿。[Muse 多图视频](0007_muse-video.md)由用户单独触发并授权目标网站。扩展需安装和维护，可通过 [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 连接受限的本机辅助进程。每份配置单独配对，禁止把本机管理凭证、通用浏览器控制权或其他配置的任务交给扩展。仅管理普通浏览器时无需扩展。
 
 ## 跨平台扩展交付
 

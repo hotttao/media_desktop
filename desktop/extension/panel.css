@@ -63,7 +63,7 @@ a:hover { border-color: #8ccfb5; color: var(--accent); }
 .quiet { background: none; border: none; color: var(--muted); padding: 0 6px; }
 .quiet:hover:enabled { background: var(--soft); }
 #clear:hover:enabled { color: var(--error); }
-#copy { color: var(--accent); }
+#copy, #copy-label { color: var(--accent); }
 .primary { background: #078562; color: white; border: none; padding-inline: 16px; }
 .primary:hover:enabled { background: #076e51; }
 :focus-visible { outline: 2px solid #179975; outline-offset: 2px; }
@@ -107,3 +107,43 @@ nav a svg { width: 20px; }
   a { padding-inline: 6px; }
   nav a svg { display: none; }
 }
+.modes {
+  display: grid; grid-template-columns: 1fr 1fr;
+  background: #e9efec; border-radius: 10px;
+  padding: 3px; margin-bottom: 16px;
+}
+.modes button { border: 0; color: var(--muted); background: transparent; }
+.modes [aria-pressed="true"] {
+  background: #fff; color: var(--accent); box-shadow: 0 1px 4px #14372814;
+}
+#references { margin: 10px 0; }
+#references:not([hidden]) ~ textarea { height: clamp(80px, 11vh, 145px); }
+#references:not([hidden]) ~ .actions { margin-top: 6px; }
+#thumbnails {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(88px,1fr));
+  gap: 9px;
+}
+figure {
+  position: relative; margin: 0; border: 1px solid var(--line);
+  background: var(--soft); border-radius: 9px; overflow: hidden;
+}
+figure img { width: 100%; display: block; aspect-ratio: 1.22; object-fit: contain; }
+figcaption {
+  position: absolute; top: 4px; left: 4px; font-size: 11px; color: white;
+  padding: 1px 6px; border-radius: 5px; background: #13241fd4;
+}
+.moves { display: flex; background: #fff; }
+.moves button { flex: 1; border: none; padding: 0; min-height: 27px; font-size: 17px; }
+.moves button:hover { color: var(--accent); background: #e5f7ef; }
+.moves button:last-child:hover { color: var(--error); background: #fff1f1; }
+#add-images {
+  width: 100%; border: 1px dashed #91beae; background: #f5fbf8;
+  color: var(--accent); padding: 9px; margin: 7px 0;
+}
+#add-images.drag, #add-images:hover:enabled { background: #e3f7ed; }
+#add-images span { font-size: 18px; color: inherit; }
+.caption { color: var(--muted); font-size: 12px; line-height: 1.55; }
+#muse-submit { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+#prepare-video { width: 100%; min-height: 39px; margin-top: 10px; font-size: 14px; }
+#muse-notice { margin-top: 8px; }
+#muse-message:not(.error) { color: var(--accent); }

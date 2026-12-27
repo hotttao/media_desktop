@@ -1,6 +1,6 @@
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 
-.PHONY: help install-hooks idl build run worker-once smoke check check-extension smoke-extension
+.PHONY: help install-hooks idl build run worker-once smoke check check-extension smoke-extension smoke-muse
 help:
 	@echo "make install-hooks  安装本仓库的 Git 提交检查"
 	@echo "make idl            从 Protobuf 生成并编译 Volo 协议"
@@ -11,6 +11,7 @@ help:
 	@echo "make check          检查格式、架构、Clippy 和测试"
 	@echo "make check-extension  测试浏览器扩展（Node.js 22+）"
 	@echo "make smoke-extension  在独立临时 Chromium 中验证扩展"
+	@echo "make smoke-muse       在离线 Chromium 中验证多图视频填入"
 
 install-hooks:
 	git config --local core.hooksPath harness
@@ -42,3 +43,6 @@ check-extension:
 
 smoke-extension:
 	cargo test --locked -p media-desktop --bin media-desktop browsers::extension::smoke::chromium_profile_modes -- --ignored --exact
+
+smoke-muse:
+	node desktop/extension/tests/browser/muse.mjs

@@ -281,7 +281,18 @@ impl App {
                 .map(|l| l.status(p, site));
             let host = match site {
                 Site::Doubao => "www.doubao.com",
-                Site::Muse => "muse.ai",
+                Site::Muse if !p.extensions.side_panel => "muse.ai · 启用侧边栏可用多图视频",
+                Site::Muse
+                    if p.phase == Phase::Running
+                        && !matches!(
+                            p.extension_state,
+                            profile_client::ExtensionState::Ready
+                                | profile_client::ExtensionState::SidePanelOnly
+                        ) =>
+                {
+                    "muse.ai · 请检查侧边栏"
+                }
+                Site::Muse => "muse.ai · 侧边栏 → Muse 视频",
             };
             let msg = profile_action(Action::Browser(
                 p.profile_id.clone(),
@@ -655,6 +666,7 @@ impl App {
         self.scroll(column![
             block(Glyph::Browser,"创建独立浏览器","新建浏览器并命名。同一个网站的不同账号分别使用不同的浏览器。按 Ctrl + F 查找名称。"),
             block(Glyph::Users,"登录豆包和 Muse","点站点右侧的打开按钮，在独立浏览器窗口登录。两个网站可以共用一份浏览器资料，站点自行决定登录有效期。"),
+            block(Glyph::Panel,"多图生成视频","在受管 Chromium 打开 Muse 空白对话，点击 Media Desktop 扩展，选择「Muse 视频」。按顺序添加多张参考图并描述动作，点「上传并填入 Muse」。核对附件和用量后在网页发送。"),
             block(Glyph::Shield,"核对账号","在「站点账号」中识别并确认绑定。无法确认身份时仍可手动使用。解除绑定不会退出网站。"),
             block(Glyph::Extensions,"使用扩展","关闭浏览器后，在「浏览器设置」中点「扩展」，可分别启用侧边栏和 CookieBridge。打开站点后，点浏览器工具栏的 Media Desktop 图标。若工具栏没有图标，请在扩展菜单中查找。"),
             block(Glyph::Extensions,"CookieBridge","点「新建扩展浏览器」，创建后点「查看扩展」。CookieBridge · Crawler 可打开七个站点，尚未接入平台。独立构建可放在程序旁的 cookiebridge 目录。"),

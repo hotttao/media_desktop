@@ -41,7 +41,7 @@ impl Drop for LaunchDir {
 use super::pipe::Chrome;
 
 const ID: &str = "hnanmodghfbpofjkjhiobankdlpkiokj";
-const VERSION: &str = "1.0.0";
+const VERSION: &str = "1.1.0";
 const MANIFEST: &str = include_str!("../../extension/manifest.json");
 const ASSETS: &[(&str, &[u8])] = &[
     (
@@ -49,6 +49,15 @@ const ASSETS: &[(&str, &[u8])] = &[
         include_bytes!("../../extension/background.js"),
     ),
     ("panel.html", include_bytes!("../../extension/panel.html")),
+    ("muse.js", include_bytes!("../../extension/muse.js")),
+    (
+        "muse-page.js",
+        include_bytes!("../../extension/muse-page.js"),
+    ),
+    (
+        "muse-panel.js",
+        include_bytes!("../../extension/muse-panel.js"),
+    ),
     ("panel.js", include_bytes!("../../extension/panel.js")),
     ("panel.css", include_bytes!("../../extension/panel.css")),
     ("status.html", include_bytes!("../../extension/status.html")),
@@ -239,10 +248,16 @@ mod tests {
         let manifest: Value = serde_json::from_str(MANIFEST)?;
         assert_eq!(extension_id(&manifest)?, ID);
         assert_eq!(manifest["version"], VERSION);
-        assert_eq!(manifest["permissions"], json!(["storage", "sidePanel"]));
+        assert_eq!(
+            manifest["permissions"],
+            json!(["storage", "sidePanel", "scripting"])
+        );
+        assert_eq!(
+            manifest["optional_host_permissions"],
+            json!(["https://muse.ai/*"])
+        );
         for k in [
             "host_permissions",
-            "optional_host_permissions",
             "content_scripts",
             "externally_connectable",
             "web_accessible_resources",

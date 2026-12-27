@@ -31,6 +31,16 @@
 
 [查看界面、兼容条件和实测范围](docs/review/desktop/extensions/README.md) · [桌面端规格](docs/spec/0001_desktop/0005_embedded-browser.md#cookiebridge)
 
+## 在 Muse 用多张图生成视频
+
+1. 升级后保存网页内容，退出旧工作台，再运行 `make run`。选中原来登录 Muse 的受管 Chromium，打开侧边栏开关，点击「打开 Muse」。保持已选的 Clash 节点和系统 Clash 正常运行。
+2. 在 Muse 首页打开空白输入框，点浏览器拼图菜单里的「Media Desktop → Muse 视频」。选图或拖入 2–8 张 JPG、PNG 或 WebP，每张不超过 8 MB，合计不超过 24 MB。这是侧栏的保护限制。网站实际接受数量及可用额度以页面为准。
+3. 用缩略图下的箭头排好顺序，写明每张图的用途。例如「图 1 的陶杯放在图 2 的窗台上，镜头缓慢推近，热气向上飘，竖屏 5 秒」。标题与文字可保存为本地草稿，图片仅在当前侧栏预览。
+4. 点「上传并填入 Muse」。首次需允许侧栏访问 `https://muse.ai/*`。此时网站就可能收到素材。等待上传完成，核对图号、内容、登录账号和用量后，在 Muse 网页点击发送。到原对话中查看和下载结果。
+5. 若出现冲突、上传不明或页面改版，请先查看网页中的现有内容，避免重复添加。也可以点「复制视频指令」自行粘贴，再手动按顺序补齐图片。移除本地图片不会撤回已上传的内容。
+
+[侧栏界面与实测边界](docs/review/desktop/muse-video/README.md)
+
 ## 启动
 
 在 Linux 上准备 [Rustup](https://rust-lang.org/tools/install/)、C 链接器、Make、Git 和 Python 3（测试使用其标准库中的 SQLite 3.37 或更新版本）。使用当前 stable 工具链，包含 rustfmt 和 Clippy。图形模式还需要 X11 或 Wayland 会话和中文字体。打开站点使用 Linux 的 Google Chrome 或 Chromium，可用 `MEDIA_DESKTOP_CHROME` 指向本机可信程序的绝对路径。控制通道使用继承管道，不需要安装 Node.js、WebDriver 或开放调试端口。本机验证使用 Debian、Rust 1.101.0、X11 与 Noto Sans CJK。
