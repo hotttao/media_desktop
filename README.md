@@ -5,6 +5,7 @@
 [领域地图](docs/ddd/CONTEXT-MAP.md) · [对象与职责](docs/ddd/desktop/BOUNDARY.md) · [业务术语](docs/ddd/desktop/CONTEXT.md)
 
 现在可以启动中文窗口，看到本机服务版本、监听地址和 RPC 往返时间。点击「重新检测」会发起一次新请求。关闭窗口时同步停止本机服务。当前版本不读取 Chrome 用户资料、不连接 Clash 或外部网站，也不领取工作流任务。
+
 新增的业务 IDL 与本地 SQLite 定义用于评审和契约测试。管理接口未注册，程序不会自动建库。
 
 ## 启动

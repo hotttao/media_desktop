@@ -2,7 +2,7 @@
 name: browser-profile
 description: 维护本机浏览器配置、默认出口与专用资料目录的独占权
 dependencies: []
-related_workflow: [browser-lifecycle]
+related_workflow: [browser-lifecycle, site-execution]
 ---
 
 # 浏览器配置
@@ -91,6 +91,6 @@ ProxySelection 是值对象，取值为显式直连或某个本机 Clash 节点�
 
 ## 关联关系
 
-- 依赖的 Domain 为无。账号管理引用 profile_id，配置不持有账号集合。
-- 参与的 Workflow 为[浏览器启停与恢复](../../workflow/0001-browser-lifecycle/browser-lifecycle.md)。
+- 无上游领域依赖。账号管理引用 profile_id，配置不持有账号集合。
+- 参与的 Workflow 为[浏览器启停与恢复](../../workflow/0001-browser-lifecycle/browser-lifecycle.md)及[站点操作](../../workflow/0003-site-execution/site-execution.md)。
 - [术语](../../CONTEXT.md)包括 BrowserProfile、ProxySelection、BrowserSession。

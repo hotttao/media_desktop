@@ -2,7 +2,7 @@
 name: site-account
 description: 保存用户确认的网站身份及最近一次核验结果
 dependencies: [browser-profile]
-related_workflow: [account-verification]
+related_workflow: [account-verification, site-execution]
 ---
 
 # 站点账号绑定
@@ -89,5 +89,5 @@ related_workflow: [account-verification]
 
 - 依赖 [browser-profile](../0001-browser-profile/browser-profile.md) 的配置归属和当前运行身份。
 - [本机执行角色](../../BOUNDARY.md)按绑定 ID 使用已确认目标，禁止跨站或切换身份重投。
-- 参与[人工登录与核验](../../workflow/0002-account-verification/account-verification.md)。
+- 参与[人工登录与核验](../../workflow/0002-account-verification/account-verification.md)及[站点操作](../../workflow/0003-site-execution/site-execution.md)。
 - [术语](../../CONTEXT.md)包括 SiteAccount、AccountObservation、BrowserSession。
