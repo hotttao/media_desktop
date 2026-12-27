@@ -4,5 +4,6 @@
 |---|---|---|---|---|
 | [浏览器管理与本机执行](0001_desktop/0001_browser_worker.md) | [配置与启停](../spec/0001_desktop/0001_browser_profile.md) · [站点账号](../spec/0001_desktop/0002_site_account.md) · [本机执行](../spec/0001_desktop/0003_local_worker.md) | 2026-12-27 | 2026-12-27 | [独立 Chrome 与站点身份替身](../review/desktop/browser-session/README.md)、[Catalog 图片交付](../review/desktop/catalog.md)及[恢复替身](../review/desktop/recovery.md)均已验收。正式站点身份与自动生成待验证 |
 | [桌面工作台改版](0001_desktop/0002_workspace.md) | [界面规格](../spec/0001_desktop/0004_workspace.md) | 2026-12-27 | 2026-12-27 | 已完成，[查看界面验收](../review/desktop/workspace/README.md) |
+| [扩展与侧边栏](0001_desktop/0003_extensions.md) | [CookieBridge](../spec/0001_desktop/0005_embedded-browser.md#cookiebridge) | 2026-12-27 | 2026-12-27 | 开发中 |
 
 每次验收在对应清单项记录提交号和证据。改动业务规则时先同步领域设计和规格，再更新计划。

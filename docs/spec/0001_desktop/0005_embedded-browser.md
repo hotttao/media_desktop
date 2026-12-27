@@ -75,6 +75,14 @@
 - 两份配置都开启时验证错连、迟到消息和撤销。使用模拟站点和虚构身份，验证 A 只授权抖音时，A 的小红书及 B 的抖音均不可用。日志和状态消息不得包含真实登录资料。
 - 待确认可分发的扩展版本和站点允许的授权范围，再按站点验收授权与撤销。首次验收不以登录真实账号、上传凭据或发起采集为前提。
 
+### 桌面端实施规格（2026-12-27）
+
+- [扩展选择](../../ddd/desktop/domain/0001-browser-profile/browser-profile.md)随浏览器配置写入。SQL 迁移 0003 在 browser_profiles 增加 side_panel 和 cookie_bridge 两列，严格布尔，默认零。保留原有版本、停止态、占用和退役约束。迁移验证旧库升级和重开。
+- 在 browser_profile.proto 中增加 Extensions { side_panel, cookie_bridge }。BrowserProfile 第 7、8 字段为 extensions 和 extension_state。Create、Update 分别追加第 4、5 个可选消息，旧调用创建默认关闭、更新保留。运行状态 Off、Pending、Ready、Unavailable 只在读模型合成。沿用管理鉴权，不下发任意扩展目录。新增 douyin、xiaohongshu 两个固定打开入口，仅供登录，不接入身份探测。
+- [启停](../../ddd/desktop/workflow/0001-browser-lifecycle/browser-lifecycle.md)通过独占实例的私有管道检查扩展页，沿用配置和运行身份，替代前述 Native Messaging 配对提议。仅认可随程序发布的固定版本与所选组合。优先使用受管 Chromium，原资料不跨内核迁移。不支持时显示不可用，正常浏览仍可用。
+- 实现独立的 Manifest V3 配套扩展。侧栏使用 Chrome Side Panel API，按工具栏按钮展开，提供当前配置的站点快捷入口、可复制提示词和可清空的本地任务草稿。只开 CookieBridge 时通过弹出页访问账号助手，同时启用时在侧栏显示。站点分别打开、确认本机使用意向和取消，不接管用户输入。授权服务尚未接入时标注未接入。禁止收集或上传 Cookie、密码、验证码、网页正文。旧版插件不能原样随应用分发。
+- 桌面入口负责组装、验证和进程生命周期。界面只经已有管理客户端操作，配置表不保存插件内容。见[实施计划](../../plan/0001_desktop/0003_extensions.md)。
+
 ## 网站自动化与 Worker
 
 | 场景 | 建议边界 |
