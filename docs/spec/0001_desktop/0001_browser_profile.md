@@ -1,0 +1,74 @@
+# 浏览器配置与启停实现规格
+
+[浏览器配置领域](../../ddd/desktop/domain/0001-browser-profile/browser-profile.md) · [启停与恢复](../../ddd/desktop/workflow/0001-browser-lifecycle/browser-lifecycle.md) · [Harness](../../../harness/contributing/architecture.md) · [IDL](../../../idl/desktop/browser_profile.proto) · [表定义](../../../desktop/migrations/0001_browser_profiles.sql)
+
+## 用户可观察的行为
+
+工作台可以创建 A、B 两个配置，分别选择直连或本机 Clash 节点。保存后关掉工作台再打开，配置及代理选择不变。创建配置不启动 Chrome、不访问网站、不创建浏览器资料目录。删除前明确提示保留磁盘资料。第一轮验收只覆盖上述配置管理，未接入的启停按钮不显示或明确禁用。
+
+运行能力接入后，列表分别显示配置、当前运行阶段、默认出口和站点核验情况。进程健康检查独立展示。点击启动得到的是已受理状态，只有查证本次进程就绪后才能显示运行中。
+
+## 目录与调用链
+
+仓库根路径以下均为目标目录。Iced 发送消息，客户端把本地输入转换为 Volo 请求，handler 调用用例，响应按原路返回。窗口只更新同一配置的最新快照，晚到的旧版本和旧列表请求不能覆盖新编辑。
+
+| 位置 | 实现职责 |
+|---|---|
+| `desktop/src` | 装配用户数据根、迁移、管理服务、仓储、时钟与进程适配器，管理后台任务退出 |
+| `desktop/ui`、`desktop/biz/shared/client/browser_profile` | 列表、编辑、错误提示、重读与超时。仅 client 接触生成类型 |
+| `desktop/biz/handler/browser_profile` | 校验管理会话、转换 DTO、映射状态码。五个配置方法调用 service，启停调用 workflow |
+| `desktop/biz/service/browser_profile` | 组织单配置读写，加载节点目录快照及占用事实，返回自有结果 |
+| `desktop/biz/domain/browser_profile` | 配置、代理选择、当前运行、转换规则与仓储接口。使用标准库类型 |
+| `desktop/biz/dal/repo/browser_profile` | 执行参数化 SQL、事务、条件更新与约束错误分类。SQLite 驱动只允许在持久化层使用 |
+| `desktop/biz/workflow/browser_lifecycle` | 协调目录占用、节点验证、启动、停止和恢复。外部操作由入口注入，工作流不依赖具体客户端 |
+
+新增 crate 继承工作区配置。当前 [依赖矩阵](../../../harness/src/layers.rs) 未允许 SQLite 驱动。引入驱动时同步增加精确到持久化层的允许规则和反例。保留业务层禁止访问 Iced、Volo、SQL 和生成模型的规则。阻塞式数据库和进程操作不得占用 UI 线程。
+
+## 运行配置与权限
+
+- 每个系统用户有独立应用数据根。建议 Linux 默认采用用户数据目录下的 `media_desktop/`，其中 `desktop.sqlite3` 保存本机事实，`profiles/<profile_id>/` 预留给受管浏览器。测试注入临时根。根目录与浏览器程序路径只能由本机受信配置指定，禁止从 RPC 接收路径、启动参数和远端调试地址。
+- 保留现有健康探针的独立回环监听。建议为管理 RPC 单独绑定随机回环端口。进程启动时生成一次性的高熵管理凭证，在进程内交给 UI 的管理客户端，每次管理调用附带凭证，退出后失效。任何方法包括 List 都要先验证。缺失或错误返回 UNAUTHENTICATED，权限不足返回 PERMISSION_DENIED。凭证不得通过日志、命令行、环境、浏览器或网站传递。未装配鉴权时不注册管理 RPC。该设计限单用户同进程工作台，独立客户端需另行评审。
+- 本地节点目录提供 `node_ref → 期望节点、回环地址、监听端口` 的映射。配置表仅保存键。未配置目录时只允许新建直连配置，已有失效引用仍可读取并提示修复。启动必须核对实际监听对应的节点，禁止更改 Clash 全局选择或静默直连。
+
+## 数据、迁移与事务
+
+使用 SQLite 3.37 及以上版本。每个连接启用外键。启动时按编号应用 [0001](../../../desktop/migrations/0001_browser_profiles.sql) 和 [0002](../../../desktop/migrations/0002_site_accounts.sql)。迁移必须支持重启。现有脚本自带 BEGIN IMMEDIATE 和 COMMIT，迁移器应在各自事务内、提交前记录对应的 `PRAGMA user_version`，实现时把这项写入放入脚本并补回滚测试。禁止另套事务或在脚本提交后补记版本。未知更高版本、无版本但已有业务表、迁移失败时停用管理入口并保留原库。
+
+| browser_profiles 字段 | 类型和规则 |
+|---|---|
+| profile_id | TEXT 主键，32 位小写十六进制，兼作不可变的目录键 |
+| display_name | TEXT，去掉首尾空白后 1 至 80 个 Unicode 字符，拒绝空字符。允许重名 |
+| proxy_mode、node_ref | TEXT。direct 对应 NULL，clash 对应 1 至 128 位字母、数字、连字符或下划线的已登记键。禁止未指定模式 |
+| revision | INTEGER，从 1 开始，每次成功变更新增 1 |
+| phase、session_id | TEXT。stopped、retired 时无运行 ID。starting、running、stopping、uncertain 时必须有唯一的 32 位小写十六进制运行 ID |
+
+同一次写入在一个本地写事务内读取现行状态、检查前置条件并更新。不可直接替换或物理删除记录。更新谓词包含主键、旧版本及允许的阶段，运行回报还要比较运行 ID。影响零行时重读，区分缺失、冲突和状态错误。事务内不等用户、不探测网络、不调用 Chrome。
+
+## BrowserProfileService
+
+下表列出所有入参。除 List 外成功均返回完整 BrowserProfile，包含 profile_id、display_name、proxy、revision、phase、session_id。proxy 包含 mode 和 node_ref，数据库 NULL 在对应字符串字段返回空串。请求中的 expected_revision 必须为正数。
+
+| 方法 | 入参 | 成功与冲突 |
+|---|---|---|
+| Create | profile_id、display_name、proxy | UI 每次新建生成一个新 ID。初始 stopped、版本 1。重复 ID 返回 ALREADY_EXISTS，含已退役 ID |
+| Get | profile_id | 返回指定记录，含退役记录 |
+| List | 空 | 返回 profiles，仅非退役项，按名称、ID 升序，空库返回空集合 |
+| Update | profile_id、expected_revision、display_name、proxy | stopped 时整体替换两个可编辑属性。出口变化前确认无未决操作。拒绝覆盖较新版本 |
+| Delete | profile_id、expected_revision | 检查 stopped、无有效账号绑定、无待查操作，写 retired。不可重新启用或分配原目录 |
+| Start | profile_id、expected_revision | 从 stopped 预留新运行并返回 starting |
+| Stop | profile_id、expected_revision、session_id | 只停止指定的未结束运行，返回 stopping |
+
+格式错误返回 INVALID_ARGUMENT，配置不存在返回 NOT_FOUND，旧版本返回 ABORTED，阶段、运行身份、节点或依赖不满足返回 FAILED_PRECONDITION。忙锁或适配器暂时不可用返回 UNAVAILABLE。UI 保留冲突编辑内容，提供重新读取。提交超时以原 ID 查状态，不自动换 ID、升级版本或重发启动。未实现的启停 RPC 返回 UNIMPLEMENTED。
+
+## 进程启停与恢复
+
+1. 每个配置串行执行，持有跨进程的配置级互斥。T1 条件写入 starting 和全新运行 ID。对资料根做归属校验，拒绝符号链接、未知已有目录及日常 Chrome 目录。验证默认出口，创建进程前再检查 T1 仍有效。
+2. 只启动一次独立可见 Chrome。核实进程与受管目录、当前运行及代理选择一致，T2 写 running。确定未启动且目录空闲可写 stopped 并清运行 ID，证据不足写 uncertain 并保留占用。旧通知不得覆盖停止请求。
+3. 停止先拒绝新操作，T3 写 stopping。若启动仍在进行，在相同互斥下收尾。只向核实归属的实例请求正常退出。确认进程及目录锁都已释放，T4 写 stopped 并清运行 ID，否则写 uncertain。关闭标签页不能代替此步骤。
+4. 启动恢复扫描非空运行 ID。能证明旧进程退出且没有未完成的启动动作才释放。仍不确定则禁止重启、改出口和退役，提示人工关闭后复查。禁止只凭进程号结束进程。停止与关闭窗口不自动取消站点操作。
+
+## 验收样例
+
+- 同一 ID 的超时重试只留一条配置。两个窗口从版本 1 同时修改，恰好一个写入版本 2，另一个得到冲突。重启后读到相同结果。
+- 退役后 Get 仍能查到，List 不再展示。资料文件原样保留。存在绑定时退役失败。
+- 并发启动只创建一个进程。节点不匹配时没有直连请求。旧实例退出消息不得释放新运行。T1、T3 后分别模拟崩溃，恢复结果可由目录和进程证据解释。
