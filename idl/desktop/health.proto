@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package desktop.health;
+option go_package = "desktop/health";
+
+// Only the local RPC process is probed. This grants no execution capability.
+service HealthService {
+  rpc Check(CheckRequest) returns (CheckResponse);
+}
+
+message CheckRequest {
+  // Empty probes the entire process.
+  string service = 1;
+}
+
+message CheckResponse {
+  bool serving = 1;
+  string version = 2;
+}

@@ -1,0 +1,15 @@
+[package]
+name = "health-handler"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+health-service.workspace = true
+volo-gen.workspace = true
+volo.workspace = true
+volo-grpc.workspace = true
+tokio.workspace = true

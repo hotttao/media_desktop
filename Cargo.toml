@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = [
+    "desktop",
+    "desktop/ui",
+    "desktop/biz/handler/health",
+    "desktop/biz/service/health",
+    "desktop/biz/shared/client/health",
+    "internal/volo_gen",
+    "harness",
+]
+default-members = ["desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland", "advanced-shaping"] }
+volo = "0.12.5"
+volo-grpc = "0.12.2"
+volo-build = "0.12.3"
+pilota = "0.13.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net", "sync"] }
+volo-gen = { path = "internal/volo_gen" }
+health-service = { path = "desktop/biz/service/health" }
+health-handler = { path = "desktop/biz/handler/health" }
+desktop-ui = { path = "desktop/ui" }
+health-client = { path = "desktop/biz/shared/client/health" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+
+[profile.dev]
+debug = 0

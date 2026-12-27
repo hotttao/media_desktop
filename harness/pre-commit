@@ -1,0 +1,53 @@
+#!/usr/bin/env -S python3 -I
+"""Validate the staged workspace and re-stage only safe rustfmt changes."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def git(*args, data=None):
+    return subprocess.check_output(["git", *args], input=data)
+
+
+def check(paths):
+    root = Path.cwd()
+    target = root / "target"
+    target.mkdir(exist_ok=True)
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_NET_OFFLINE="true")
+    env["PATH"] = f"{Path.home()}/.cargo/bin:{env['PATH']}"
+    with tempfile.TemporaryDirectory(dir=target, prefix="index-") as tmp:
+        tree = Path(tmp)
+        git("checkout-index", "--all", f"--prefix={tree}/")
+        if not (tree / "Cargo.toml").is_file() or not (tree / "Cargo.lock").is_file():
+            sys.exit("暂存区缺少 Cargo.toml 或 Cargo.lock")
+        before = {p.relative_to(tree): p.read_bytes() for p in tree.rglob("*.rs")
+                  if p.is_file() and not p.is_symlink()}
+        subprocess.run(["cargo", "fmt", "--all"], cwd=tree, env=env, check=True)
+        changed = {p: (tree / p).read_bytes() for p, old in before.items()
+                   if (tree / p).read_bytes() != old}
+        for p in changed:
+            if p not in paths or p.is_symlink() or not p.is_file() or p.read_bytes() != before[p]:
+                sys.exit(f"{p} 需要格式化且有未暂存内容，请运行 cargo fmt 后重新选择暂存内容。")
+        subprocess.run(["make", "check"], cwd=tree, env=env, check=True)
+        for p in changed:
+            if p.is_symlink() or p.read_bytes() != before[p] or git("show", f":{p}") != before[p]:
+                sys.exit(f"检查期间 {p} 已修改，请重新提交。")
+        for p, content in changed.items():
+            mode = git("ls-files", "--stage", "--", p).split()[0]
+            blob = git("hash-object", "-w", "--stdin", data=content).strip()
+            git("update-index", "--cacheinfo", mode, blob, p)
+            p.write_bytes(content)
+
+
+if __name__ == "__main__":
+    try:
+        names = git("diff", "--cached", "--name-only", "--no-renames", "-z")
+        paths = {Path(os.fsdecode(p)) for p in names.split(b"\0") if p}
+        if any(p.suffix in {".rs", ".toml", ".proto"} or p.name in {"Cargo.lock", "Makefile"}
+               or p.parts[0] == "harness" for p in paths):
+            check(paths)
+    except (OSError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))
