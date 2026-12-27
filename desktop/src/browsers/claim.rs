@@ -7,7 +7,17 @@ use std::{
 
 pub(super) struct Claim {
     pub dir: PathBuf,
-    _lock: File,
+    lock: File,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // During a concurrent process launch a duplicated file descriptor can
+        // survive until exec. Release the claim on owner drop, not last close.
+        if self.lock.unlock().is_err() {
+            eprintln!("浏览器目录锁释放失败，后续启动将重新检查占用");
+        }
+    }
 }
 
 fn unavailable(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Error {
@@ -69,7 +79,7 @@ impl Claim {
             return Err(ErrorKind::Precondition.into());
         }
         lock.try_lock().map_err(unavailable)?;
-        Ok(Self { dir, _lock: lock })
+        Ok(Self { dir, lock })
     }
 
     /// On Linux Chrome's directory lock is a symlink, often dangling even while
@@ -96,4 +106,20 @@ impl Claim {
         }
         false
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_duplicate_descriptor_cannot_extend_a_released_claim() -> Result<(), crate::AppError> {
+    let tmp = tempfile::tempdir()?;
+    let id = profile_client::new_id();
+    let owner = Claim::acquire(tmp.path(), &id)?;
+    let duplicate = owner.lock.try_clone()?;
+    assert!(Claim::acquire(tmp.path(), &id).is_err());
+    drop(owner);
+    let next = Claim::acquire(tmp.path(), &id)?;
+    drop(duplicate);
+    assert!(Claim::acquire(tmp.path(), &id).is_err());
+    drop(next);
+    Ok(())
 }
