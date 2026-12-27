@@ -2,6 +2,8 @@
 mod accounts;
 mod profiles;
 mod view;
+mod workspace;
+use workspace::{Page, Workspace};
 
 use health_client::Report;
 use iced::{Font, Size, Subscription, Task, Theme, time, widget::operation, window};
@@ -32,7 +34,7 @@ pub fn run(
     .theme(Theme::Light)
     .default_font(FONT)
     .window(window::Settings {
-        size: Size::new(944.0, 610.0),
+        size: Size::new(1080.0, 710.0),
         min_size: Some(Size::new(680.0, 450.0)),
         ..Default::default()
     })
@@ -53,6 +55,7 @@ struct App {
     status: Status,
     management: Option<Client>,
     profiles: Profiles,
+    workspace: Workspace,
     accounts: Option<account_client::Client>,
 }
 
@@ -64,6 +67,18 @@ enum Status {
 
 #[derive(Clone, Debug)]
 enum Message {
+    Navigate(Page),
+    Select(String),
+    Search(String),
+    ResetSearch,
+    RunningOnly,
+    ChooseProxy(String, profile_client::Proxy),
+    ToggleSidebar,
+    Info(bool),
+    CopyId,
+    Resize(f32),
+    Escape,
+    Find,
     Refresh,
     Checked(Option<Report>),
     Profiles(Action),
@@ -81,6 +96,7 @@ impl App {
             status: Status::Checking,
             management,
             profiles: Profiles::new(nodes),
+            workspace: Workspace::default(),
             accounts,
         };
         if app.accounts.is_some() {
@@ -91,12 +107,31 @@ impl App {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        match self.profiles.poll_seconds() {
+        let polling = match self.profiles.poll_seconds() {
             Some(seconds) => {
                 time::every(Duration::from_secs(seconds)).map(|_| Message::Profiles(Action::Poll))
             }
             None => Subscription::none(),
-        }
+        };
+        use iced::keyboard::{self, Key, key::Named};
+        Subscription::batch([
+            polling,
+            window::resize_events().map(|(_, s)| Message::Resize(s.width)),
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: Key::Named(Named::Escape),
+                    repeat: false,
+                    ..
+                }) => Some(Message::Escape),
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: Key::Character(c),
+                    modifiers,
+                    repeat: false,
+                    ..
+                }) if modifiers.command() && c.eq_ignore_ascii_case("f") => Some(Message::Find),
+                _ => None,
+            }),
+        ])
     }
 
     fn account_task(&self, request: accounts::Request) -> Task<Message> {
@@ -119,6 +154,96 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Resize(width) => self.workspace.compact = width < 890.,
+            Message::Escape => {
+                if self.workspace.info {
+                    self.workspace.info = false
+                } else if self.profiles.form.is_some() {
+                    return self.update(Message::Profiles(Action::Cancel));
+                } else if let Some(dialog) = self
+                    .profiles
+                    .accounts
+                    .as_ref()
+                    .and_then(|a| a.dialog.as_ref())
+                {
+                    let event = if matches!(
+                        dialog.step,
+                        accounts::Step::Candidate(..) | accounts::Step::Remove(_)
+                    ) {
+                        accounts::Action::Cancel
+                    } else {
+                        accounts::Action::Close
+                    };
+                    return self.update(Message::Profiles(Action::Accounts(event)));
+                } else {
+                    return self.update(Message::Search(String::new()));
+                }
+            }
+            Message::Find => {
+                if self.profiles.form.is_none()
+                    && !self.workspace.info
+                    && self
+                        .profiles
+                        .accounts
+                        .as_ref()
+                        .is_none_or(|a| a.dialog.is_none())
+                {
+                    self.workspace.collapsed = false;
+                    self.workspace.page = Page::Browser;
+                    return operation::focus("search").chain(operation::select_all("search"));
+                }
+            }
+            Message::Navigate(page) => {
+                self.workspace.page = page;
+                self.profiles.notice = None;
+                self.workspace.info = false;
+            }
+            Message::Select(id) => {
+                if self.profiles.find(&id).is_some() {
+                    self.workspace.select(id);
+                    self.profiles.notice = None;
+                    if self.workspace.compact {
+                        self.workspace.collapsed = true;
+                    }
+                }
+            }
+            Message::Search(q) => {
+                self.workspace.query = q;
+                self.workspace.reconcile(&self.profiles.items);
+                self.profiles.notice = None;
+            }
+            Message::ResetSearch => {
+                self.workspace.running_only = false;
+                return self.update(Message::Search(String::new()));
+            }
+            Message::ChooseProxy(id, proxy) => {
+                if self.profiles.form.is_none()
+                    && self.profiles.known(&proxy)
+                    && self.workspace.selected.as_ref() == Some(&id)
+                {
+                    let focus = self.update(Message::Profiles(Action::Edit(id)));
+                    let _ = self.profiles.update(Action::Select(proxy));
+                    return focus;
+                }
+            }
+            Message::RunningOnly => {
+                self.workspace.running_only = !self.workspace.running_only;
+                self.workspace.reconcile(&self.profiles.items);
+                self.profiles.notice = None;
+            }
+            Message::ToggleSidebar => self.workspace.collapsed = !self.workspace.collapsed,
+            Message::Info(show) => {
+                self.workspace.info = show;
+                self.workspace.copied = false;
+            }
+            Message::CopyId => {
+                if self.workspace.info
+                    && let Some(id) = &self.workspace.selected
+                {
+                    self.workspace.copied = true;
+                    return iced::clipboard::write(id.clone());
+                }
+            }
             Message::Refresh if !matches!(self.status, Status::Checking) => {
                 self.status = Status::Checking;
                 return Self::probe(self.port);
@@ -154,7 +279,25 @@ impl App {
                     Action::Listed(..) | Action::Snapshot(..) | Action::Outcome(..)
                 );
                 let opening = self.profiles.form.is_none();
-                if let Some(request) = self.profiles.update(action) {
+                let submitted = self
+                    .profiles
+                    .form
+                    .as_ref()
+                    .filter(|form| !form.retiring() && matches!(action, Action::Snapshot(..)))
+                    .map(|f| f.id.clone());
+                let request = self.profiles.update(action);
+                if refresh {
+                    if self.profiles.form.is_none()
+                        && let Some(id) = submitted
+                    {
+                        self.workspace.focus(id);
+                    }
+                    self.workspace.reconcile(&self.profiles.items);
+                }
+                if self.profiles.form.is_some() {
+                    self.workspace.info = false;
+                }
+                if let Some(request) = request {
                     return Task::perform(request.send(client.clone()), Message::Profiles);
                 }
                 if opening && self.profiles.form.as_ref().is_some_and(|f| !f.retiring()) {
@@ -173,6 +316,35 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proxy_choice_prefills_only_the_current_stopped_browser_and_needs_confirmation() {
+        use profile_client::{Phase, Profile, Proxy};
+        let (mut app, _) = App::start(0, None, vec![("node-a".into(), "示例节点".into())], None);
+        let id = profile_client::new_id();
+        app.management = Some(Client::new(0, String::new()));
+        app.profiles.loaded = true;
+        app.profiles.items.push(Profile {
+            profile_id: id.clone(),
+            display_name: "本人".into(),
+            revision: 1,
+            proxy: Proxy::Direct,
+            phase: Phase::Stopped,
+            session_id: None,
+        });
+        app.workspace.select(id.clone());
+        let proxy = Proxy::Clash("node-a".into());
+        let _ = app.update(Message::ChooseProxy("other".into(), proxy.clone()));
+        assert!(app.profiles.form.is_none());
+        let _ = app.update(Message::ChooseProxy(id.clone(), proxy.clone()));
+        assert_eq!(app.profiles.form.as_ref().map(|f| &f.proxy), Some(&proxy));
+        assert_eq!(app.profiles.items[0].proxy, Proxy::Direct);
+        let _ = app.update(Message::Escape);
+        assert!(app.profiles.form.is_none());
+        app.profiles.items[0].phase = Phase::Running;
+        let _ = app.update(Message::ChooseProxy(id, proxy));
+        assert!(app.profiles.form.is_none());
+    }
 
     #[test]
     fn failed_check_can_be_retried_even_without_management() {

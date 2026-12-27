@@ -1,5 +1,5 @@
 use super::{
-    AccountAction as Action, BLUE, BOLD, Center, Element, Fill, INK, MUTED, Phase, Profiles, RED,
+    ACCENT, AccountAction as Action, BOLD, Center, Element, Fill, INK, MUTED, Phase, Profiles, RED,
     Site, card, column, container, control, ident, line, row, scrollable, space, text,
 };
 use crate::accounts::Step;
@@ -31,15 +31,15 @@ impl Profiles {
         } else if running {
             "请在 Chrome 中登录，再回来识别或核验。解除绑定前需关闭该浏览器。"
         } else if p.phase == Phase::Stopped {
-            "返回列表打开豆包或 Muse，登录后再核验。解除绑定会保留站点登录资料。"
+            "打开豆包或 Muse，登录后再核验。解除绑定会保留站点登录资料。"
         } else {
-            "浏览器状态尚未确认，请等待或返回列表检查运行状态。"
+            "浏览器状态尚未确认，请等待或完成检查运行状态。"
         };
         let mut panel = column![
             row![
-                text("站点账号").size(22).color(INK).font(BOLD),
+                text("站点账号").size(19).color(INK).font(BOLD),
                 space::horizontal(),
-                text(ident(&p.profile_id)).size(14).color(MUTED)
+                super::glyph(super::Glyph::Users, 22, MUTED)
             ]
             .align_y(Center),
             text(&p.display_name).size(17).color(INK).font(BOLD),
@@ -80,7 +80,7 @@ impl Profiles {
                         control(
                             "重新核验",
                             (available && running).then_some(Action::Verify(site)),
-                            BLUE,
+                            ACCENT,
                             false,
                         )
                     }
@@ -88,13 +88,15 @@ impl Profiles {
                     control(
                         "识别账号",
                         (available && running).then_some(Action::Inspect(site)),
-                        BLUE,
+                        ACCENT,
                         false,
                     )
                 };
-                panel = panel
-                    .push(line())
-                    .push(row![info, action].spacing(12).align_y(Center));
+                panel = panel.push(line()).push(
+                    row![super::site_icon(site, 32), info, action]
+                        .spacing(12)
+                        .align_y(Center),
+                );
             }
         }
         panel = panel.push(line());
@@ -108,14 +110,14 @@ impl Profiles {
                         candidate.masked_label
                     ))
                     .size(15)
-                    .color(BLUE),
+                    .color(ACCENT),
                 );
                 actions = actions
                     .push(control("取消", Some(Action::Cancel), INK, false))
                     .push(control(
                         "确认绑定",
                         self.list_error.is_none().then_some(Action::Confirm),
-                        BLUE,
+                        ACCENT,
                         true,
                     ));
             }
@@ -161,9 +163,9 @@ impl Profiles {
                         false,
                     ))
                     .push(control(
-                        "返回列表",
+                        "完成",
                         (!busy).then_some(Action::Close),
-                        BLUE,
+                        ACCENT,
                         true,
                     ));
             }

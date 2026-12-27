@@ -378,9 +378,9 @@ impl Profiles {
                 "已核对，当前配置与提交结果一致。"
             } else {
                 match form.mode {
-                    Mode::Create => "已新建配置",
+                    Mode::Create => "已创建浏览器",
                     Mode::Edit(_) => "已保存修改",
-                    Mode::Retire(_) => "已退役配置，磁盘资料已保留。",
+                    Mode::Retire(_) => "已退役浏览器，磁盘资料已保留。",
                 }
             });
             self.form = None;

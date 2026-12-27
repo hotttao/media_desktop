@@ -7,7 +7,8 @@
 | [浏览器配置与启停](0001_desktop/0001_browser_profile.md) | 2026-12-27 | 2026-12-27 | 先验收配置增删改查，再独立验收进程、节点与异常恢复 |
 | [站点身份](0001_desktop/0002_site_account.md) | 2026-12-27 | 2026-12-27 | 人工确认身份、重启复查、切号拦截、解除绑定 |
 | [本机执行与交付](0001_desktop/0003_local_worker.md) | 2026-12-27 | 2026-12-27 | 本地替身及 Catalog 图片联调边界，真实站点接单条件另列 |
+| [桌面工作台布局](0001_desktop/0004_workspace.md) | 2026-12-27 | 2026-12-27 | 导航、浏览器切换与站点入口 |
 
 [开发计划与验收点](../plan/0001_desktop/0001_browser_worker.md)
 
-三份规格只约束 `desktop`。已验收[配置管理](../review/desktop/browser-profile/README.md)、[浏览器启停及模拟站点身份](../review/desktop/browser-session/README.md)、[本机 Catalog 图片复制](../review/desktop/catalog.md)和[站点调用恢复替身](../review/desktop/recovery.md)。正式站点自动提交仍关闭。
+以上规格只约束 `desktop`。已验收[配置管理](../review/desktop/browser-profile/README.md)、[浏览器启停及模拟站点身份](../review/desktop/browser-session/README.md)、[本机 Catalog 图片复制](../review/desktop/catalog.md)和[站点调用恢复替身](../review/desktop/recovery.md)。正式站点自动提交仍关闭。

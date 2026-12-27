@@ -1,4 +1,10 @@
 mod accounts;
+mod art;
+mod detail;
+mod shell;
+use crate::workspace::Page;
+use art::{Glyph, glyph, logo, portrait, site_icon};
+
 use super::{
     App, FONT, Message, Status,
     profiles::{Action, Form, Issue, Mode, Profiles, error_text},
@@ -8,20 +14,36 @@ use iced::{
     Alignment::Center,
     Color, Element, Fill, Font, border, color, font,
     widget::{
-        Space, button, column, container, opaque, pick_list, row, scrollable, space, stack, text,
-        text_input,
+        Space, button, column, container, opaque, pick_list, row, space, stack, text, text_input,
     },
 };
 use profile_client::{Phase, Profile, Proxy};
 use std::fmt;
 
-const INK: Color = color!(0x19283f);
-const MUTED: Color = color!(0x596b83);
-const LINE: Color = color!(0xdce4ef);
-const BLUE: Color = color!(0x285bce);
-const RED: Color = color!(0xb33244);
-const GREEN: Color = color!(0x087455);
+const INK: Color = color!(0x202423);
+const MUTED: Color = color!(0x737a78);
+const LINE: Color = color!(0xe6e9e8);
+const ACCENT: Color = color!(0x07855f);
+const RED: Color = color!(0xc04242);
+const GREEN: Color = color!(0x0a9168);
 const WHITE: Color = Color::WHITE;
+
+fn scrollable<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> iced::widget::Scrollable<'a, M> {
+    use iced::widget::scrollable as scroll;
+    iced::widget::scrollable(content)
+        .direction(scroll::Direction::Vertical(
+            scroll::Scrollbar::new().width(5).scroller_width(5),
+        ))
+        .style(|theme, status| {
+            let mut style = scroll::default(theme, status);
+            let rail = &mut style.vertical_rail;
+            rail.background = None;
+            rail.border = Default::default();
+            rail.scroller.border = border::rounded(5);
+            rail.scroller.background = color!(0xcbd2ce).into();
+            style
+        })
+}
 const BOLD: Font = Font {
     weight: font::Weight::Bold,
     ..FONT
@@ -38,7 +60,7 @@ fn panel(color: Color, radius: f32) -> container::Style {
 fn field_border(active: bool) -> iced::Border {
     border::rounded(7)
         .width(1)
-        .color(if active { BLUE } else { color!(0xc0ccdd) })
+        .color(if active { ACCENT } else { color!(0xd8dddb) })
 }
 
 fn card(_: &iced::Theme) -> container::Style {
@@ -46,12 +68,6 @@ fn card(_: &iced::Theme) -> container::Style {
         border: border::rounded(12).width(1).color(LINE),
         ..panel(WHITE, 12.)
     }
-}
-
-fn block<M: 'static>(width: f32, height: f32, tone: Color) -> Element<'static, M> {
-    container(Space::new().width(width).height(height))
-        .style(move |_| panel(tone, 4.))
-        .into()
 }
 
 fn line<M: 'static>() -> Element<'static, M> {
@@ -69,25 +85,6 @@ fn control<M: Clone + 'static>(
     styled_button(text(label).size(14).into(), event, tone, solid)
 }
 
-fn cell(
-    label: &'static str,
-    event: Option<Action>,
-    tone: Color,
-    solid: bool,
-    width: u32,
-) -> Element<'static, Action> {
-    styled_button(
-        text(label)
-            .size(14)
-            .width(width - 30)
-            .align_x(Center)
-            .into(),
-        event,
-        tone,
-        solid,
-    )
-}
-
 fn styled_button<M: Clone + 'static>(
     content: Element<'static, M>,
     event: Option<M>,
@@ -99,12 +96,12 @@ fn styled_button<M: Clone + 'static>(
         .style(move |_, status| {
             let (fg, bg, edge) = match status {
                 button::Status::Disabled => {
-                    (color!(0x7d8999), color!(0xf0f3f7), Color::TRANSPARENT)
+                    (color!(0x999f9c), color!(0xf2f4f3), Color::TRANSPARENT)
                 }
                 button::Status::Active if solid => (WHITE, tone, tone),
                 _ if solid => (WHITE, tone.scale_alpha(0.86), tone),
                 button::Status::Active => (tone, WHITE, LINE),
-                _ => (tone, color!(0xf6f8ff), tone),
+                _ => (tone, color!(0xf4faf7), tone),
             };
             button::Style {
                 background: Some(bg.into()),
@@ -115,77 +112,6 @@ fn styled_button<M: Clone + 'static>(
         })
         .on_press_maybe(event)
         .into()
-}
-
-impl App {
-    pub(super) fn view(&self) -> Element<'_, Message> {
-        let (status, tone, details) = match &self.status {
-            Status::Checking => ("检测中", BLUE, String::new()),
-            Status::Ready(report) => (
-                "已连接",
-                GREEN,
-                format!(
-                    "v{}   ·   {:.2} ms",
-                    report.version,
-                    report.elapsed.as_secs_f64() * 1000.
-                ),
-            ),
-            Status::Failed => ("连接失败", RED, String::new()),
-        };
-        let mark = container(
-            row![
-                block(4., 10., WHITE),
-                block(4., 19., WHITE),
-                block(4., 14., WHITE),
-            ]
-            .spacing(3)
-            .align_y(Center),
-        )
-        .center(34)
-        .style(|_| panel(BLUE, 9.));
-        let header = row![
-            mark,
-            text("Media Desktop").size(20).font(BOLD).color(INK),
-            space::horizontal(),
-            block(8., 8., tone),
-            text(format!("本机服务{status}")).size(14).color(tone),
-            text(details).size(13).color(MUTED),
-            control(
-                "重新检测",
-                (!matches!(self.status, Status::Checking)).then_some(Message::Refresh),
-                INK,
-                false
-            )
-        ]
-        .align_y(Center)
-        .spacing(11)
-        .padding([14, 28]);
-        let base = column![
-            container(header).style(|_| panel(WHITE, 0.)),
-            line(),
-            container(
-                self.profiles
-                    .page(self.management.is_some())
-                    .map(Message::Profiles)
-            )
-            .padding([22, 28])
-            .center_x(Fill)
-            .height(Fill)
-        ];
-        let page = container(base).style(|_| panel(color!(0xf3f6fb), 0.));
-        let content = if let Some(form) = &self.profiles.form {
-            self.profiles.dialog(form)
-        } else if let Some(dialog) = self.profiles.account_panel() {
-            dialog.map(Action::Accounts)
-        } else {
-            return stack![page].into();
-        };
-        let dialog = container(content.map(Message::Profiles))
-            .padding(20)
-            .center(Fill)
-            .style(|_| panel(INK.scale_alpha(0.34), 0.));
-        stack![page, opaque(dialog)].into()
-    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -202,222 +128,6 @@ fn ident(id: &str) -> String {
 }
 
 impl Profiles {
-    fn page(&self, enabled: bool) -> Element<'_, Action> {
-        let empty = self.loaded && self.items.is_empty();
-        let mut heading = row![text("浏览器配置").size(25).font(BOLD).color(INK)]
-            .align_y(Center)
-            .spacing(10);
-        if self.loaded {
-            heading = heading.push(
-                container(text(self.items.len().to_string()).size(14).color(BLUE))
-                    .padding([3, 10])
-                    .style(|_| panel(color!(0xe1eafe), 12.)),
-            );
-        }
-        heading = heading.push(space::horizontal());
-        if self.loaded {
-            heading = heading.push(control(
-                "刷新列表",
-                self.can_reload().then_some(Action::Reload),
-                INK,
-                false,
-            ));
-            if !empty {
-                heading = heading.push(control("＋ 新建配置", Some(Action::New), BLUE, true));
-            }
-        }
-        let mut page = column![heading].spacing(16).max_width(1120).height(Fill);
-        if self.loaded
-            && let Some(error) = &self.list_error
-        {
-            page = page.push(
-                text(format!("刷新失败，仍显示上次的列表。{}", error_text(error)))
-                    .size(14)
-                    .color(RED),
-            );
-        } else if let Some(notice) = self.notice {
-            page = page.push(text(notice).size(14).color(GREEN));
-        } else if self.loaded && !empty {
-            let hint = if self.accounts.is_some() {
-                "请在 Chrome 窗口中登录，完成后可通过「站点账号」核验身份。"
-            } else {
-                "打开站点后，请在独立的 Chrome 窗口中完成登录。"
-            };
-            page = page.push(text(hint).size(14).color(MUTED));
-        }
-        let body = if !enabled {
-            placeholder(
-                "配置管理不可用",
-                "请检查本机数据目录和服务启动记录后重启工作台。",
-                None,
-            )
-        } else if !self.loaded {
-            if let Some(error) = &self.list_error {
-                placeholder(
-                    "无法读取配置",
-                    error_text(error),
-                    Some(("重新加载", Action::Reload)),
-                )
-            } else {
-                placeholder("正在读取本机配置…", "", None)
-            }
-        } else if empty {
-            placeholder(
-                "还没有浏览器配置",
-                "先新建配置，再打开豆包或 Muse。请在独立的 Chrome 窗口中登录。",
-                Some(("＋ 新建配置", Action::New)),
-            )
-        } else {
-            self.table()
-        };
-        page.push(
-            container(body)
-                .padding(1)
-                .width(Fill)
-                .height(Fill)
-                .style(card),
-        )
-        .into()
-    }
-
-    fn table(&self) -> Element<'_, Action> {
-        let header = row![
-            text("配置与网络出口").width(Fill),
-            text("运行状态").width(86),
-            text("浏览器操作").width(228).align_x(Center)
-        ]
-        .padding([13, 20])
-        .spacing(10);
-        let mut rows = column![];
-        for item in &self.items {
-            rows = rows.push(self.entry(item)).push(line());
-        }
-        column![
-            container(header).style(|_| container::Style {
-                text_color: Some(MUTED),
-                ..panel(color!(0xf8fafd), 11.)
-            }),
-            line(),
-            scrollable(rows).height(Fill)
-        ]
-        .into()
-    }
-
-    fn entry<'a>(&'a self, item: &'a Profile) -> Element<'a, Action> {
-        let id = &item.profile_id;
-        let (phase, tone) = if self.in_flight(id) {
-            ("请求中", BLUE)
-        } else {
-            match item.phase {
-                Phase::Stopped => ("已停止", MUTED),
-                Phase::Starting => ("启动中", BLUE),
-                Phase::Running => ("运行中", GREEN),
-                Phase::Stopping => ("关闭中", BLUE),
-                Phase::Uncertain => ("待核实", RED),
-                Phase::Retired => ("已退役", MUTED),
-            }
-        };
-        let editable = item.phase == Phase::Stopped && !self.in_flight(id);
-        let meta = format!(
-            "{}   ·   版本 {}   ·   {}",
-            ident(id),
-            item.revision,
-            self.output(&item.proxy)
-        );
-        let browser = |site| Action::Browser(id.clone(), item.revision, site);
-        let actions = row![
-            cell(
-                "打开豆包",
-                self.can_open(item).then(|| browser(Some(Site::Doubao))),
-                BLUE,
-                true,
-                88
-            ),
-            cell(
-                "Muse",
-                self.can_open(item).then(|| browser(Some(Site::Muse))),
-                BLUE,
-                false,
-                68
-            ),
-            cell(
-                "关闭",
-                self.can_close(item).then(|| browser(None)),
-                INK,
-                false,
-                58
-            )
-        ]
-        .width(228)
-        .spacing(7);
-        let top = row![
-            column![
-                text(&item.display_name).size(17).color(INK).font(BOLD),
-                text(meta)
-                    .size(13)
-                    .color(if self.known(&item.proxy) { MUTED } else { RED })
-            ]
-            .spacing(5)
-            .width(Fill),
-            container(
-                row![block(7., 7., tone), text(phase).size(14).color(tone)]
-                    .spacing(7)
-                    .align_y(Center)
-            )
-            .width(86),
-            actions
-        ]
-        .spacing(10)
-        .align_y(Center);
-        let mut bottom = row![].align_y(Center).spacing(7);
-        if let Some(accounts) = &self.accounts {
-            if let Some(list) = accounts.lists.get(id) {
-                let summary = format!(
-                    "豆包 · {}      Muse · {}",
-                    list.status(item, Site::Doubao),
-                    list.status(item, Site::Muse)
-                );
-                bottom = bottom.push(text(summary).size(14).color(MUTED).width(Fill));
-            } else {
-                bottom = bottom.push(space::horizontal());
-            }
-            bottom = bottom.push(cell(
-                "站点账号",
-                (!self.in_flight(id)).then(|| Action::Accounts(AccountAction::Show(id.clone()))),
-                INK,
-                false,
-                88,
-            ));
-        } else {
-            bottom = bottom.push(
-                text("站点核验不可用，可在浏览器中手动登录。")
-                    .width(Fill)
-                    .size(13)
-                    .color(MUTED),
-            );
-        }
-        bottom = bottom
-            .push(cell(
-                "编辑",
-                editable.then(|| Action::Edit(id.clone())),
-                INK,
-                false,
-                68,
-            ))
-            .push(cell(
-                "退役",
-                editable.then(|| Action::Retire(id.clone())),
-                RED,
-                false,
-                58,
-            ));
-        let mut entry = column![top, bottom].spacing(12).padding([16, 20]);
-        if let Some(message) = self.browser_error(item) {
-            entry = entry.push(text(message).size(14).color(RED));
-        }
-        entry.into()
-    }
-
     fn output(&self, proxy: &Proxy) -> String {
         match proxy {
             Proxy::Direct => "直连".to_owned(),
@@ -432,15 +142,15 @@ impl Profiles {
 
     fn dialog<'a>(&'a self, form: &'a Form) -> Element<'a, Action> {
         let (title, submit) = match form.mode {
-            Mode::Create => ("新建配置", "创建配置"),
-            Mode::Edit(_) => ("编辑配置", "保存修改"),
-            Mode::Retire(_) => ("确认退役配置？", "确认退役"),
+            Mode::Create => ("新建浏览器", "创建浏览器"),
+            Mode::Edit(_) => ("编辑浏览器", "保存修改"),
+            Mode::Retire(_) => ("退役此浏览器？", "确认退役"),
         };
         let mut body = column![
             row![
-                text(title).font(BOLD).color(INK).size(22),
+                text(title).font(BOLD).color(INK).size(19),
                 space::horizontal(),
-                text(ident(&form.id)).size(13).color(MUTED)
+                glyph(Glyph::Browser, 21, MUTED)
             ]
             .align_y(Center),
         ]
@@ -460,16 +170,28 @@ impl Profiles {
         } else {
             body = body.push(self.fields(form));
         }
+        if matches!(form.mode, Mode::Create) {
+            body = body.push(
+                text("每个浏览器独立保存登录资料。同一浏览器可以登录多个网站。")
+                    .size(13)
+                    .color(MUTED),
+            );
+        }
         let primary = match &form.issue {
             Some(Issue::Review) => {
                 if let Some(item) = self.find(&form.id) {
-                    body = body.push(text(format!("当前版本 {}   ·   {}   ·   {}\n上方保留了你的草稿。核对后可基于当前版本继续编辑。", item.revision, item.display_name, self.output(&item.proxy))).size(14).color(BLUE));
+                    body = body.push(text(format!("当前版本 {}   ·   {}   ·   {}\n上方保留了你的草稿。核对后可基于当前版本继续编辑。", item.revision, item.display_name, self.output(&item.proxy))).size(14).color(ACCENT));
                 }
-                control("基于当前版本继续编辑", Some(Action::UseLatest), BLUE, true)
+                control(
+                    "基于当前版本继续编辑",
+                    Some(Action::UseLatest),
+                    ACCENT,
+                    true,
+                )
             }
             Some(Issue::Read(reason) | Issue::Verify(reason)) => {
                 body = body.push(text(*reason).size(14).color(if self.reading() {
-                    BLUE
+                    ACCENT
                 } else {
                     RED
                 }));
@@ -480,7 +202,7 @@ impl Profiles {
                         "重新读取"
                     },
                     (!self.busy()).then_some(Action::Read),
-                    BLUE,
+                    ACCENT,
                     true,
                 )
             }
@@ -495,7 +217,7 @@ impl Profiles {
                 control(
                     if self.busy() { "提交中…" } else { submit },
                     self.can_submit(form).then_some(Action::Submit),
-                    if form.retiring() { RED } else { BLUE },
+                    if form.retiring() { RED } else { ACCENT },
                     true,
                 )
             }
@@ -515,7 +237,7 @@ impl Profiles {
 
     fn fields<'a>(&'a self, form: &'a Form) -> Element<'a, Action> {
         let mutable = !self.busy() && form.editable();
-        let name = text_input("输入配置名称", &form.name)
+        let name = text_input("输入浏览器名称", &form.name)
             .id("name")
             .size(15)
             .padding([10, 12])
@@ -528,14 +250,14 @@ impl Profiles {
                 icon: MUTED,
                 placeholder: MUTED,
                 value: INK,
-                selection: color!(0xd9e6ff),
+                selection: color!(0xcaeee1),
             })
             .on_input_maybe(mutable.then_some(Action::Rename))
             .on_submit_maybe(self.can_submit(form).then_some(Action::Submit));
         let count = format!("{} / 80", form.name.trim().chars().count());
         let mut fields = column![
             row![
-                text("配置名称").size(15).color(INK),
+                text("浏览器名称").size(15).color(INK),
                 space::horizontal(),
                 text(count)
                     .size(13)
@@ -547,7 +269,7 @@ impl Profiles {
             ],
             name,
             Space::new().height(3),
-            text("默认出口").size(15).color(INK)
+            text("网络代理").size(15).color(INK)
         ]
         .spacing(9);
         if mutable && (!self.nodes.is_empty() || !self.known(&form.proxy)) {
@@ -571,8 +293,8 @@ impl Profiles {
                         background: WHITE.into(),
                         border: field_border(false),
                         text_color: INK,
-                        selected_text_color: BLUE,
-                        selected_background: color!(0xeaf1ff).into(),
+                        selected_text_color: ACCENT,
+                        selected_background: color!(0xe7f6ef).into(),
                         shadow: Default::default(),
                     })
                     .text_size(15)
@@ -583,61 +305,111 @@ impl Profiles {
                 container(text(self.output(&form.proxy)).color(INK).size(15))
                     .padding([10, 12])
                     .width(Fill)
-                    .style(|_| panel(color!(0xf2f5fa), 5.)),
+                    .style(|_| panel(color!(0xf6f7f7), 5.)),
             );
         }
         if !self.known(&form.proxy) {
             fields = fields.push(
-                text("原节点已失效，请重新选择默认出口。")
+                text("原节点已失效，请重新选择网络代理。")
                     .size(13)
                     .color(RED),
             );
         } else if self.nodes.is_empty() {
-            fields = fields.push(
-                text("本机未配置 Clash 节点，仅可直连。")
-                    .size(13)
-                    .color(MUTED),
-            );
+            fields = fields.push(text("未配置 Clash 节点，默认直连。").size(13).color(MUTED));
         }
         fields.into()
     }
 }
 
-fn placeholder(
-    title: &'static str,
-    hint: &'static str,
-    action: Option<(&'static str, Action)>,
-) -> Element<'static, Action> {
-    let icon = container(
-        column![
-            row![
-                block(4., 4., BLUE),
-                block(4., 4., BLUE),
-                block(4., 4., BLUE)
-            ]
-            .spacing(3),
-            block(44., 2., BLUE),
-            Space::new().height(10)
-        ]
-        .spacing(6),
-    )
-    .padding(7)
-    .style(|_| container::Style {
-        border: border::rounded(8).width(2).color(BLUE),
-        ..panel(color!(0xeaf1ff), 8.)
-    });
-    let mut content = column![
-        icon,
-        text(title).size(19).font(BOLD).color(INK),
-        text(hint).size(14).color(MUTED)
-    ]
-    .spacing(12)
-    .align_x(Center);
-    if let Some((label, event)) = action {
-        content =
-            content
-                .push(Space::new().height(2))
-                .push(control(label, Some(event), BLUE, true));
+const SUBTLE: Color = color!(0xf4f5f5);
+const MINT: Color = color!(0xe5f5ee);
+const MEDIUM: Font = Font {
+    weight: font::Weight::Medium,
+    ..FONT
+};
+type Ui<'a> = Element<'a, Message>;
+
+fn dot(tone: Color) -> Ui<'static> {
+    container(Space::new().width(7).height(7))
+        .style(move |_| panel(tone, 4.))
+        .into()
+}
+
+fn cut(s: &str, limit: usize) -> String {
+    let mut units = 0;
+    for (i, c) in s.char_indices() {
+        units += if c.is_ascii() { 1 } else { 2 };
+        if units > limit {
+            return format!("{}…", &s[..i]);
+        }
     }
-    container(content).center(Fill).into()
+    s.to_owned()
+}
+
+fn soft(bg: Color, round: f32) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    move |_, s| {
+        let color = match s {
+            button::Status::Active | button::Status::Disabled => bg,
+            button::Status::Hovered => {
+                if bg == MINT {
+                    color!(0xd9f1e6)
+                } else {
+                    color!(0xedeff0)
+                }
+            }
+            button::Status::Pressed => color!(0xe4e8e6),
+        };
+        button::Style {
+            background: Some(color.into()),
+            border: border::rounded(round),
+            text_color: INK,
+            ..Default::default()
+        }
+    }
+}
+
+fn hint<'a>(content: Ui<'a>, label: &'static str, side: iced::widget::tooltip::Position) -> Ui<'a> {
+    iced::widget::tooltip(content, text(label).size(12).color(WHITE), side)
+        .style(|_| panel(color!(0x29312f), 6.))
+        .padding(7)
+        .gap(5)
+        .delay(std::time::Duration::from_millis(370))
+        .into()
+}
+
+fn tool(icon: Glyph, label: &'static str, action: Option<Message>) -> Ui<'static> {
+    let tone = if action.is_some() {
+        color!(0x545c59)
+    } else {
+        color!(0xb7bdbb)
+    };
+    let item = button(glyph(icon, 18, tone))
+        .on_press_maybe(action)
+        .padding(7)
+        .style(soft(Color::TRANSPARENT, 8.))
+        .into();
+    hint(item, label, iced::widget::tooltip::Position::Bottom)
+}
+
+fn profile_action(action: Action) -> Message {
+    Message::Profiles(action)
+}
+fn accounts_action(action: AccountAction) -> Message {
+    profile_action(Action::Accounts(action))
+}
+
+impl Profiles {
+    fn phase(&self, p: &Profile) -> (&'static str, Color) {
+        if self.in_flight(&p.profile_id) {
+            return ("请求中", ACCENT);
+        }
+        match p.phase {
+            Phase::Running => ("运行中", GREEN),
+            Phase::Stopped => ("已停止", MUTED),
+            Phase::Starting => ("启动中", ACCENT),
+            Phase::Stopping => ("关闭中", ACCENT),
+            Phase::Uncertain => ("待核实", RED),
+            Phase::Retired => ("已退役", MUTED),
+        }
+    }
 }
