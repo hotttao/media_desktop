@@ -2,7 +2,9 @@
 
 [规格](../../spec/0001_desktop/0006_proxy-refresh.md) · [领域](../../ddd/desktop/domain/0001-browser-profile/browser-profile.md)
 
-- [ ] P1　节点目录读取端口、稳定引用、刷新 RPC 和兼容测试。
-- [ ] P2　定时与手动刷新、配置编辑与节点消失提示。
-- [ ] P3　Clash Verge 本机发现、独立代理生命周期与失败检查。
-- [ ] P4　离线集成、真实本机只读发现、界面及回归。
+- [x] P1　节点目录读取端口、稳定引用、刷新 RPC 和兼容测试。
+- [x] P2　定时与手动刷新、配置编辑与节点消失提示。
+- [x] P3　Clash Verge 本机发现、独立代理生命周期与失败检查。
+- [x] P4　离线集成、真实本机只读发现、界面及回归。
+
+P1 至 P4 的领域与规格见 `f9fd16d`，实现见 `dab251c`。[Linux 验收记录、截图与测试命令](../../review/desktop/proxy-refresh/README.md)涵盖本机只读发现、离线双出口、运行中移除节点和目录回收。其他平台和真实外网连通性尚未验证。

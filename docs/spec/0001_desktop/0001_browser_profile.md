@@ -28,8 +28,8 @@
 
 - 每个系统用户有独立应用数据根。Linux 默认采用用户数据目录下的 `media_desktop/`，其中 `desktop.sqlite3` 保存本机事实，`profiles/<profile_id>/` 预留给受管浏览器。测试注入临时根。根目录与浏览器程序路径只能由本机受信配置指定，禁止从 RPC 接收路径、启动参数和远端调试地址。
 - 保留现有健康探针的独立回环监听。为管理 RPC 单独绑定随机回环端口。进程启动时生成一次性的高熵管理凭证，在进程内交给 UI 的管理客户端，每次管理调用附带凭证，退出后失效。任何方法包括 List 都要先验证。缺失或错误返回 UNAUTHENTICATED，权限不足返回 PERMISSION_DENIED。凭证不得通过日志、命令行、环境、浏览器或网站传递。未装配鉴权时不注册管理 RPC。该设计限单用户同进程工作台，独立客户端需另行评审。
-- 数据根可由本机 `MEDIA_DESKTOP_DATA_DIR` 指定私有绝对路径。节点目录文件为根目录下的 `nodes.json`，格式见[配置样例](../../../README.md#数据目录与默认出口)。启动时加载，键、名称和回环监听地址分别唯一。目录无效时只允许选择直连，保留旧代理引用供手动修复。
-- 本地节点目录提供 `node_ref → 期望节点、回环地址、监听端口` 的映射。配置表仅保存键。未配置目录时只允许新建直连配置，已有失效引用仍可读取并提示修复。启动必须核对实际监听对应的节点，禁止更改 Clash 全局选择或静默直连。
+- 数据根可由本机 `MEDIA_DESKTOP_DATA_DIR` 指定私有绝对路径。节点来源与[刷新规则](0006_proxy-refresh.md)由本机入口管理。私有目录下的 `nodes.json` 优先于自动发现，格式见[配置样例](../../../README.md#数据目录与默认出口)。手工配置的键、名称和回环监听地址分别唯一。无可用节点时仍能新建直连配置，已有失效引用仍可读取和修复。
+- 配置表仅保存节点键。启动时重读选中节点，使用手工监听或启动独立的 Mihomo 进程。核对实际回环入口及出口节点，禁止更改 Clash 全局选择或静默直连。
 
 ## 数据、迁移与事务
 
@@ -47,13 +47,14 @@
 
 ## BrowserProfileService
 
-下表列出所有入参。除 List 外成功均返回完整 BrowserProfile，包含 profile_id、display_name、proxy、revision、phase、session_id。proxy 包含 mode 和 node_ref，数据库 NULL 在对应字符串字段返回空串。请求中的 expected_revision 必须为正数。
+下表列出所有入参。除 List 和 RefreshProxyNodes 外成功均返回完整 BrowserProfile，包含 profile_id、display_name、proxy、revision、phase、session_id。proxy 包含 mode 和 node_ref，数据库 NULL 在对应字符串字段返回空串。请求中的 expected_revision 必须为正数。
 
 | 方法 | 入参 | 成功与冲突 |
 |---|---|---|
 | Create | profile_id、display_name、proxy | UI 每次新建生成一个新 ID。初始 stopped、版本 1。重复 ID 返回 ALREADY_EXISTS，含已退役 ID |
 | Get | profile_id | 返回指定记录，含退役记录 |
 | List | 空 | 返回 profiles，仅非退役项，按名称、ID 升序，空库返回空集合 |
+| RefreshProxyNodes | 空 | 返回 nodes，每项仅含 node_ref 和 display_name。读取失败时保留上次成功列表，不修改配置和版本 |
 | Update | profile_id、expected_revision、display_name、proxy | stopped 时整体替换两个可编辑属性。出口变化前确认无未决操作。拒绝覆盖较新版本 |
 | Delete | profile_id、expected_revision | 检查 stopped、无有效账号绑定、无待查操作，写 retired。不可重新启用或分配原目录 |
 | Start | profile_id、expected_revision、site_key | 从 stopped 预留新运行并返回 starting。新增的可选字段 3 为空时默认打开豆包 |
