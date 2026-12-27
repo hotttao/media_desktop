@@ -1,4 +1,4 @@
-# 浏览器操作与工作台内嵌方案
+# 浏览器操作、跨平台扩展与工作台内嵌方案
 
 **2026-12-27 · 待评审，仅方案**　[现有布局](0004_workspace.md) · [浏览器生命周期](0001_browser_profile.md) · [站点身份](0002_site_account.md) · [早期选型和豆包实测](../../../../media_infra/docs/spec/0013_desktop-browser-worker.md)
 
@@ -12,7 +12,35 @@
 2. 建议工作台在本地展示本次素材、可复制的提示词和结果导入入口。用户在 Chrome 原生页面选素材、核对模型和权益、提交，选择下载好的文件交回工作台。该流程无需识别网页控件，网页改版后仍可使用。导入时核对任务归属和文件，人工导入不代表已经核实指定模型。
 3. 若反复切窗确实影响效率，再评估把任务卡放进 [Chrome 侧边栏](https://developer.chrome.com/docs/extensions/reference/api/sidePanel)。这样页面和任务同窗并排，主窗口仍由 Chrome 管理。用户点击扩展打开侧栏，仅展示本次任务。扩展需安装和维护，可通过 [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 连接受限的本机辅助进程。每份配置单独配对，禁止把本机管理凭证、通用浏览器控制权或其他配置的任务交给扩展。首版无需扩展。
 
-### 网站自动化与 Worker
+## 跨平台扩展交付
+
+目标平台为 Windows、macOS 和 Linux。以下方案只作用于用户选择交给工作台管理的浏览器，日常 Chrome 不改动。区分浏览器程序、扩展代码和浏览器资料。A、B 可共用同一份程序和同一版本扩展，A、B 的启用状态、站点授权、本地扩展数据和账号绑定仍各自独立。A 内增加 Muse 标签无需再装一份扩展，新增网站权限另行确认。
+
+### 普通用户的选择
+
+- **默认保留系统 Google Chrome，扩展可选。** 工作台的打开站点、复用资料和切换标签已通过[私有管道](../../../desktop/src/browsers/pipe.rs)完成。若用户需要侧栏，可为当前配置打开[商店安装页](https://support.google.com/chrome_webstore/answer/2664769?hl=zh-Hans)，每份独立资料首次单独确认。正常重启复用安装，[常规更新由 Chrome 管理](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)。升级涉及[新增敏感权限](https://developer.chrome.com/docs/extensions/develop/concepts/permission-warnings)时可能暂停启用。用户移除后不强制装回。
+- **若所有新配置都必须自动带上扩展，优先验证应用管理的独立 Chromium。** 用户一次选择默认扩展清单并查看权限。桌面程序管理一份可信的 Chromium 和可随产品分发的扩展目录，各配置启动时按选项加载，继续使用独立浏览器窗口。建议先验证自有侧栏扩展。第三方扩展须分别核对分发许可、来源与更新方式，不能假定任意商店扩展都能打包。旧 Chrome 配置保留原引擎和资料。新引擎新建资料、重新登录。
+- **代价。** [Chromium 团队的说明](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/1-g8EFx2BBY)指出从 137 起，正式品牌 Chrome 移除 `--load-extension`，Chromium 保留该加载能力。启动加载按每次启动处理，不依赖首次持久安装。具体发行构建需逐平台验收。自带 [Chromium 构建](https://www.chromium.org/getting-involved/download-chromium/)需要负责分发许可、包体、内核安全更新、媒体兼容和版本回滚。[Chrome for Testing](https://developer.chrome.com/docs/automation-and-testing/chrome-for-testing)与[实验性调试加载接口](https://github.com/ChromeDevTools/devtools-protocol/blob/master/pdl/domains/Extensions.pdl)只考虑用于测试。
+
+### 为什么不统一走系统安装
+
+[Chrome 外部扩展安装规范](https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions)区分三个系统。下表只描述普通 Chrome 的外部安装入口，不涉及企业策略。
+
+| 平台 | 外部安装方式 | 用户体验 |
+|---|---|---|
+| Windows | 注册表指向 Chrome 网上应用店 | 需要确认启用 |
+| macOS | 外部扩展配置文件指向 Chrome 网上应用店 | 需要确认启用 |
+| Linux | 外部扩展配置文件，可使用商店、自托管或本地 CRX | 支持自动安装，但需核实安装范围，不能默认只命中工作台资料 |
+
+系统级安装可能影响用户日常浏览器，首版不采用。[由组织管理的 Chrome](https://support.google.com/chrome/a/answer/6306504?hl=zh-Hans)另有管理员统一安装策略，范围由组织策略决定。工作台创建单独的数据目录不等同于获得企业管理权限。
+
+### 平台适配与验收
+
+- Rust 入口负责查找浏览器、建立私有通道、配置独占与恢复、检查扩展版本和权限。扩展清单只接受受信来源，启用范围对用户可见。若配置需要扩展，启动时核对扩展 ID、版本和当前配置配对，区分浏览器已启动与扩展可用。扩展不可用时仍可手动访问站点。
+- 当前实现只在 Linux 验收。[浏览器入口](../../../desktop/src/browsers/pipe.rs)依赖 Linux 路径和 `/bin/sh`，[恢复逻辑](../../../desktop/src/browsers/claim.rs)有 Linux 进程检查，[代理核验](../../../desktop/src/browsers/proxy.rs)固定了 curl 位置。Windows 需适配进程句柄和管道，macOS 需适配应用包路径，两者都要实测锁与异常退出。若使用 [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)，Windows 用注册表登记宿主，macOS 和 Linux 按浏览器查找清单的规则部署。宿主注册与安装浏览器扩展是两件事。
+- 每个平台分别验收 A、B 冷启动、A 打开两个站点、重启、禁用、升级、回滚、断连和故障恢复。确认 B 没有读到 A 的任务或登录状态，日常 Chrome 未收到安装提示或策略变更。首要决策是是否将“新配置无需逐个安装扩展”列为硬要求。若只是为了管理浏览器，沿用无扩展路径即可。
+
+## 网站自动化与 Worker
 
 | 场景 | 建议边界 |
 |---|---|
