@@ -1,16 +1,16 @@
 # 浏览器操作、跨平台扩展与工作台内嵌方案
 
-**2026-12-27 · 桌面扩展实施中，CEF 暂缓**　[现有布局](0004_workspace.md) · [浏览器生命周期](0001_browser_profile.md) · [站点身份](0002_site_account.md) · [早期选型和豆包实测](../../../../media_infra/docs/spec/0013_desktop-browser-worker.md)
+**2026-12-27 · 扩展已在 Linux 验收，CEF 暂缓**　[现有布局](0004_workspace.md) · [浏览器生命周期](0001_browser_profile.md) · [站点身份](0002_site_account.md) · [早期选型和豆包实测](../../../../media_infra/docs/spec/0013_desktop-browser-worker.md)
 
 ## 调整后的建议
 
-**先用现有的可见系统 Chrome，暂缓 CEF。** 上一版把网页放进 Iced 右侧列为首要目标。补充需求更重视后续操作是否省事、用户是否能像平时一样操作网页，以及网站会不会识别出自动化。嵌入解决窗口布局，仍需单独解决操作可靠性。保留原窗口可以沿用当前配置、登录资料、代理和 Chrome 原生输入、上传、弹窗、视频播放。轻量主要指减少开发和分发成本，多账号运行仍会占用各自的 Chrome 资源。
+**保留可见独立窗口，需加载扩展时使用 Chromium，暂缓 CEF。** 上一版把网页放进 Iced 右侧列为首要目标。补充需求更重视后续操作是否省事、用户是否能像平时一样操作网页，以及网站会不会识别出自动化。嵌入解决窗口布局，仍需单独解决操作可靠性。保留原窗口可以沿用当前配置、登录资料、代理和 Chrome 原生输入、上传、弹窗、视频播放。轻量主要指减少开发和分发成本，多账号运行仍会占用各自的 Chrome 资源。
 
 ### 用户怎么操作
 
 1. 用户选「工作账号 → 豆包」。已有对应标签就切回，没有就打开。豆包和 Muse 仍可共用同一配置，第二个豆包账号使用另一配置。登录是否有效由网站决定。
 2. 建议工作台在本地展示本次素材、可复制的提示词和结果导入入口。用户在 Chrome 原生页面选素材、核对模型和权益、提交，选择下载好的文件交回工作台。该流程无需识别网页控件，网页改版后仍可使用。导入时核对任务归属和文件，人工导入不代表已经核实指定模型。
-3. 若反复切窗确实影响效率，再评估把任务卡放进 [Chrome 侧边栏](https://developer.chrome.com/docs/extensions/reference/api/sidePanel)。这样页面和任务同窗并排，主窗口仍由 Chrome 管理。用户点击扩展打开侧栏，仅展示本次任务。扩展需安装和维护，可通过 [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 连接受限的本机辅助进程。每份配置单独配对，禁止把本机管理凭证、通用浏览器控制权或其他配置的任务交给扩展。仅管理普通浏览器时无需扩展。
+3. 本次已把本地任务草稿放进 [Chrome 侧边栏](https://developer.chrome.com/docs/extensions/reference/api/sidePanel)。这样页面和任务同窗并排，主窗口仍由 Chrome 管理。用户点击扩展打开侧栏，仅展示当前配置的草稿。扩展需安装和维护，可通过 [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 连接受限的本机辅助进程。每份配置单独配对，禁止把本机管理凭证、通用浏览器控制权或其他配置的任务交给扩展。仅管理普通浏览器时无需扩展。
 
 ## 跨平台扩展交付
 
@@ -37,7 +37,7 @@
 ### 平台适配与验收
 
 - Rust 入口负责查找浏览器、建立私有通道、配置独占与恢复、检查扩展版本和权限。扩展清单只接受受信来源，启用范围对用户可见。若配置需要扩展，启动时核对扩展 ID、版本和当前配置配对，区分浏览器已启动与扩展可用。扩展不可用时仍可手动访问站点。
-- 当前实现只在 Linux 验收。[浏览器入口](../../../desktop/src/browsers/pipe.rs)依赖 Linux 路径和 `/bin/sh`，[恢复逻辑](../../../desktop/src/browsers/claim.rs)有 Linux 进程检查，[代理核验](../../../desktop/src/browsers/proxy.rs)固定了 curl 位置。Windows 需适配进程句柄和管道，macOS 需适配应用包路径，两者都要实测锁与异常退出。若使用 [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)，Windows 用注册表登记宿主，macOS 和 Linux 按浏览器查找清单的规则部署。宿主注册与安装浏览器扩展是两件事。
+- [浏览器入口](../../../desktop/src/browsers/pipe.rs)在 Linux 和 macOS 上通过文件描述符传递私有管道，Windows 上由系统 Windows PowerShell 启动子进程，传递[两个继承句柄](https://github.com/chromedp/chromedp/blob/main/docs/decisions/2026-10-04-the-pipe-works-on-windows.md)，检查 [Windows 资料目录锁](https://github.com/chromium/chromium/blob/main/chrome/browser/process_singleton_win.cc)。[代理核验](../../../desktop/src/browsers/proxy.rs)按平台选择系统 curl。Windows 与 macOS 仍需在对应操作系统构建和验收，Linux 的进程残留恢复策略不能推及两者。
 - 每个平台分别验收 A、B 冷启动、A 打开两个站点、重启、禁用、升级、回滚、断连和故障恢复。确认 B 没有读到 A 的任务或登录状态，日常 Chrome 未收到安装提示或策略变更。首要决策是是否将“新配置无需逐个安装扩展”列为硬要求。若只是为了管理浏览器，沿用无扩展路径即可。
 
 <a id="cookiebridge"></a>
@@ -82,7 +82,7 @@
 - [启停](../../ddd/desktop/workflow/0001-browser-lifecycle/browser-lifecycle.md)通过独占实例的私有管道检查扩展页，沿用配置和运行身份，替代前述 Native Messaging 配对提议。仅认可随程序发布的固定版本与所选组合。优先使用受管 Chromium，原资料不跨内核迁移。不支持时显示不可用，正常浏览仍可用。
 - **按用户确认拆成两个 Manifest V3 包。** 内置 Media Desktop 侧栏使用 Chrome Side Panel API，点击工具栏按钮展开，提供站点入口、可复制提示词和可清空的本地草稿。原 CookieBridge 由 MediaCrawlerPro 独立交付，单独的扩展 ID、权限、数据、图标和升级周期。由它直接连接 media_infra，桌面端和侧栏都不代理该连接。桌面端保留抖音、小红书登录入口。去掉早期合并方案的本机使用意向，不把它当作原版插件或授权。
 - **按包核验，互不阻塞。** 通过本机环境指定可信的 CookieBridge 构建目录，不随桌面程序分发第三方源码。只支持经审核的受限权限版本，旧版 1.2.0 涉及全站点会话访问和本地旧服务，显示不兼容。按本次运行检查两个包的独立标识、版本和加载情况。两者都选、仅一项通过时，在第 8 字段分别用 SidePanelOnly、CookieBridgeOnly 表示。只启用一项时该项通过仍为 Ready。缺包、错包和失败均不显示成已授权。不实现插件到平台的通信。
-- 桌面入口负责组装、验证和进程生命周期。界面只经已有管理客户端操作，配置表不保存插件内容。见[实施计划](../../plan/0001_desktop/0003_extensions.md)。
+- 桌面入口负责组装、验证和进程生命周期。界面只经已有管理客户端操作，配置表不保存插件内容。见[实施计划](../../plan/0001_desktop/0003_extensions.md)和[验收记录及兼容条件](../../review/desktop/extensions/README.md)。
 
 ## 网站自动化与 Worker
 
@@ -152,6 +152,6 @@
 
 ## 待确认
 
-- 先验证独立窗口加本地任务卡能否满足日常操作。只有来回切换妨碍操作时才考虑浏览器侧栏。若必须留在 Iced 内，再考虑下列两项。
+- 验证独立窗口加浏览器侧栏是否满足日常操作。若必须留在 Iced 内，再考虑下列两项。
 - 内嵌版是否接受新建内嵌配置时重新登录一次，旧配置继续在系统 Chrome 中使用？建议接受，保留已有资料。
 - 内嵌版是否要求完全不依赖 XWayland？建议分别记录工作台窗口与 CEF 宿主的实际后端，先在现用桌面验收，不能将 XWayland 成功记为原生 Wayland 已通过。

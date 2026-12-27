@@ -18,7 +18,7 @@
 
 **ExtensionSelection（扩展选择）**
 
-配置所有者决定是否使用浏览器侧边栏、是否启用 CookieBridge 账号助手。每个浏览器分别保存，两项可独立选择。
+配置所有者决定是否使用浏览器侧边栏、是否加载独立的 CookieBridge 插件。每个浏览器分别保存，两项可独立选择。
 
 **ExtensionState（扩展运行状态）**
 
