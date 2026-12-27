@@ -35,11 +35,27 @@ message ProxyNode {
   string display_name = 2;
 }
 
-message RefreshProxyNodesRequest {}
+enum SubscriptionAction {
+  SUBSCRIPTION_ACTION_CHECK = 0;
+  SUBSCRIPTION_ACTION_DISABLE = 1;
+  SUBSCRIPTION_ACTION_HOURLY = 2;
+  SUBSCRIPTION_ACTION_SIX_HOURS = 3;
+  SUBSCRIPTION_ACTION_DAILY = 4;
+  SUBSCRIPTION_ACTION_NOW = 5;
+}
+
+message RefreshProxyNodesRequest {
+  // Check the current local source. Never accept a URL or profile path here.
+  SubscriptionAction action = 1;
+}
 
 message RefreshProxyNodesResponse {
   // An empty catalog is a successful refresh.
   repeated ProxyNode nodes = 1;
+  bool subscription_available = 2;
+  uint32 interval_minutes = 3;
+  bool subscription_failed = 4;
+  uint64 updated_at = 5;
 }
 
 enum Phase {

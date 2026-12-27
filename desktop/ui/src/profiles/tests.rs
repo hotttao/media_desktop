@@ -618,20 +618,33 @@ fn new_extension_browser_is_a_separate_opt_in_draft() {
     assert_eq!(draft(&state).extensions, Extensions::default());
 }
 
+fn refreshed(nodes: Vec<(String, String)>) -> Result<NodeReport, ClientError> {
+    Ok(NodeReport {
+        nodes,
+        ..NodeReport::default()
+    })
+}
+
 #[test]
 fn node_refresh_coalesces_and_retains_last_success_until_a_real_empty_result() {
     let mut state = Profiles::new(vec![]);
     let profiles = dispatch(&mut state, Action::Reload);
     let initial = dispatch(&mut state, Action::RefreshNodes);
-    assert!(matches!(initial.call, Call::RefreshNodes));
+    assert!(matches!(
+        initial.call,
+        Call::RefreshNodes(SubscriptionAction::Check)
+    ));
     local(&mut state, Action::RefreshNodes);
     assert_eq!(state.node_status, NodeStatus::Refreshing);
     let nodes = vec![("a".into(), "甲".into()), ("b".into(), "乙".into())];
-    local(&mut state, Action::Nodes(initial.serial, Ok(nodes.clone())));
+    local(
+        &mut state,
+        Action::Nodes(initial.serial, refreshed(nodes.clone())),
+    );
     local(&mut state, Action::Listed(profiles.serial, Ok(vec![])));
     assert!(state.loaded);
     let second = dispatch(&mut state, Action::RefreshNodes);
-    local(&mut state, Action::Nodes(initial.serial, Ok(vec![])));
+    local(&mut state, Action::Nodes(initial.serial, refreshed(vec![])));
     assert_eq!(state.node_status, NodeStatus::Refreshing);
     local(
         &mut state,
@@ -641,7 +654,7 @@ fn node_refresh_coalesces_and_retains_last_success_until_a_real_empty_result() {
     assert_eq!(state.nodes, nodes);
     assert!(state.list_error.is_none());
     let third = dispatch(&mut state, Action::RefreshNodes);
-    local(&mut state, Action::Nodes(third.serial, Ok(vec![])));
+    local(&mut state, Action::Nodes(third.serial, refreshed(vec![])));
     assert_eq!(state.node_status, NodeStatus::Updated);
     assert!(state.nodes.is_empty());
 }
@@ -657,7 +670,10 @@ fn refresh_during_edit_keeps_unknown_reference_and_does_not_cancel_writes() {
     assert!(state.can_submit(draft(&state)));
     local(
         &mut state,
-        Action::Nodes(first.serial, Ok(vec![("other".into(), "演示节点".into())])),
+        Action::Nodes(
+            first.serial,
+            refreshed(vec![("other".into(), "演示节点".into())]),
+        ),
     );
     assert_eq!(draft(&state).proxy, profile.proxy);
     assert_eq!(draft(&state).name, "草稿");
@@ -668,7 +684,7 @@ fn refresh_during_edit_keeps_unknown_reference_and_does_not_cancel_writes() {
         &mut state,
         Action::Nodes(
             second.serial,
-            Ok(vec![
+            refreshed(vec![
                 ("other".into(), "演示节点".into()),
                 ("demo".into(), "新名称".into()),
             ]),
@@ -677,7 +693,7 @@ fn refresh_during_edit_keeps_unknown_reference_and_does_not_cancel_writes() {
     let write = dispatch(&mut state, Action::Submit);
     assert!(matches!(write.call, Call::Write(f) if f.proxy == profile.proxy));
     let third = dispatch(&mut state, Action::RefreshNodes);
-    local(&mut state, Action::Nodes(third.serial, Ok(vec![])));
+    local(&mut state, Action::Nodes(third.serial, refreshed(vec![])));
     assert!(state.busy());
     profile.display_name = "草稿".into();
     profile.revision += 1;
@@ -695,7 +711,7 @@ fn removal_from_catalog_leaves_the_running_browser_and_session_alone() {
     running.proxy = Proxy::Clash("demo".into());
     let mut state = loaded(vec![running.clone()]);
     let refresh = dispatch(&mut state, Action::RefreshNodes);
-    local(&mut state, Action::Nodes(refresh.serial, Ok(vec![])));
+    local(&mut state, Action::Nodes(refresh.serial, refreshed(vec![])));
     assert!(!state.known(&running.proxy));
     assert!(state.can_open(&running));
     assert!(state.can_close(&running));
@@ -726,4 +742,37 @@ fn failed_proxy_diagnostics_are_specific_and_hidden_on_retry() {
         );
         assert_eq!(state.browser_error(&p), None);
     }
+}
+
+#[test]
+fn subscription_actions_share_the_refresh_gate_and_retain_drafts() {
+    let mut state = loaded(vec![]);
+    local(&mut state, Action::New);
+    local(&mut state, Action::Rename("我的浏览器".into()));
+    state.subscription.available = true;
+    let request = dispatch(&mut state, Action::Subscription(SubscriptionAction::Hourly));
+    assert!(matches!(
+        request.call,
+        Call::RefreshNodes(SubscriptionAction::Hourly)
+    ));
+    local(&mut state, Action::RefreshNodes);
+    local(&mut state, Action::Subscription(SubscriptionAction::Now));
+    let subscription = SubscriptionStatus {
+        available: true,
+        interval_minutes: 60,
+        updated_at: 123,
+        subscription_failed: false,
+    };
+    local(
+        &mut state,
+        Action::Nodes(
+            request.serial,
+            Ok(NodeReport {
+                nodes: vec![("a".into(), "A".into())],
+                subscription,
+            }),
+        ),
+    );
+    assert_eq!(state.subscription, subscription);
+    assert_eq!(draft(&state).name, "我的浏览器");
 }

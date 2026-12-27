@@ -189,6 +189,10 @@ impl App {
             ));
         } else if let Some(reason) = profiles.browser_error(p) {
             all = all.push(Space::new().height(14)).push(note(reason, RED));
+        } else if !profiles.known(&p.proxy) && profiles.node_status == NodeStatus::Refreshing {
+            all = all
+                .push(Space::new().height(14))
+                .push(note("正在读取代理节点…", MUTED));
         } else if !profiles.known(&p.proxy) {
             let warning = if p.phase == Phase::Running {
                 "原节点已不在列表中。本次运行保持原出口，下次启动前请检查代理。"
@@ -386,6 +390,91 @@ impl App {
             .into()
     }
 
+    fn subscription_settings(&self) -> Ui<'static> {
+        use profile_client::SubscriptionAction as Op;
+        let info = self.profiles.subscription;
+        let waiting = self.profiles.node_status == NodeStatus::Refreshing;
+        let selected = match info.interval_minutes {
+            60 => "每小时",
+            360 => "每 6 小时",
+            1440 => "每天",
+            _ => "关闭",
+        };
+        let cadence: Ui<'static> = if waiting {
+            note(selected, MUTED)
+        } else {
+            pick_list(
+                ["关闭", "每小时", "每 6 小时", "每天"],
+                Some(selected),
+                |choice| {
+                    profile_action(Action::Subscription(match choice {
+                        "每小时" => Op::Hourly,
+                        "每 6 小时" => Op::SixHours,
+                        "每天" => Op::Daily,
+                        _ => Op::Disable,
+                    }))
+                },
+            )
+            .text_size(13)
+            .padding([7, 10])
+            .width(113)
+            .style(|_, status| pick_list::Style {
+                background: WHITE.into(),
+                border: field_border(!matches!(status, pick_list::Status::Active)),
+                text_color: INK,
+                handle_color: MUTED,
+                placeholder_color: MUTED,
+            })
+            .menu_style(|_| iced::widget::overlay::menu::Style {
+                background: WHITE.into(),
+                border: field_border(false),
+                text_color: INK,
+                selected_text_color: ACCENT,
+                selected_background: MINT.into(),
+                shadow: Default::default(),
+            })
+            .into()
+        };
+        let mut heading = row![
+            text("订阅自动更新").size(14).color(INK).font(MEDIUM),
+            space::horizontal(),
+            cadence,
+        ]
+        .align_y(Center)
+        .spacing(10);
+        if info.interval_minutes != 0 {
+            heading = heading.push(control(
+                "立即更新",
+                (!waiting).then_some(profile_action(Action::Subscription(Op::Now))),
+                ACCENT,
+                false,
+            ));
+        }
+        let (status, tone) = if waiting {
+            ("正在检查当前订阅…".into(), MUTED)
+        } else if info.interval_minutes == 0 {
+            (
+                "从 Clash Verge 当前订阅获取节点，仅用于工作台。".into(),
+                MUTED,
+            )
+        } else if info.subscription_failed {
+            let fallback = if info.updated_at > 0 {
+                "保留上次结果"
+            } else {
+                "使用本地列表"
+            };
+            (format!("订阅更新失败，{fallback}。5 分钟后重试。"), RED)
+        } else {
+            let age = super::accounts::observed_at((info.updated_at as i64).saturating_mul(1000));
+            (format!("上次更新 · {age}，仅用于工作台。"), MUTED)
+        };
+        section(
+            container(column![heading, note(status, tone)].spacing(7))
+                .padding([11, 15])
+                .into(),
+        )
+    }
+
     fn network(&self, profile: Option<&Profile>) -> Ui<'static> {
         let editable = profile
             .filter(|p| p.phase == Phase::Stopped && !self.profiles.in_flight(&p.profile_id));
@@ -401,13 +490,13 @@ impl App {
         ]
         .align_y(Center);
         let hint = if profile.is_none() {
-            "每分钟刷新一次。选择浏览器后可设置代理。"
+            "每分钟检查节点列表。选择浏览器后可设置代理。"
         } else if editable.is_none() {
             "每分钟刷新一次，不影响当前运行。关闭浏览器后可更改代理。"
         } else if self.profiles.nodes.is_empty() {
-            "每分钟刷新一次。请检查 Clash Verge 或本机节点配置。"
+            "每分钟检查节点列表。请检查 Clash Verge 或本机节点配置。"
         } else {
-            "每分钟刷新一次。选择节点并保存后，下次启动生效。"
+            "每分钟检查节点列表。选择节点并保存后，下次启动生效。"
         };
         let mut page = column![
             heading,
@@ -415,6 +504,9 @@ impl App {
             note(hint, MUTED),
         ]
         .spacing(13);
+        if self.profiles.subscription.available {
+            page = page.push(self.subscription_settings());
+        }
         let query = self.workspace.node_query.trim().to_lowercase();
         if self.profiles.nodes.len() > 8 || !self.workspace.node_query.is_empty() {
             let search = text_input("搜索 Clash 节点", &self.workspace.node_query)

@@ -54,7 +54,7 @@
 | Create | profile_id、display_name、proxy | UI 每次新建生成一个新 ID。初始 stopped、版本 1。重复 ID 返回 ALREADY_EXISTS，含已退役 ID |
 | Get | profile_id | 返回指定记录，含退役记录 |
 | List | 空 | 返回 profiles，仅非退役项，按名称、ID 升序，空库返回空集合 |
-| RefreshProxyNodes | 空 | 返回 nodes，每项仅含 node_ref 和 display_name。读取失败时保留上次成功列表，不修改配置和版本 |
+| RefreshProxyNodes | action，默认检查到期 | 返回 nodes 和订阅更新状态，每项节点仅含 node_ref 和 display_name。读取失败时保留上次成功列表，不修改配置和版本 |
 | Update | profile_id、expected_revision、display_name、proxy | stopped 时整体替换两个可编辑属性。出口变化前确认无未决操作。拒绝覆盖较新版本 |
 | Delete | profile_id、expected_revision | 检查 stopped、无有效账号绑定、无待查操作，写 retired。不可重新启用或分配原目录 |
 | Start | profile_id、expected_revision、site_key | 从 stopped 预留新运行并返回 starting。新增的可选字段 3 为空时默认打开豆包 |

@@ -5,11 +5,40 @@ pub use profile_domain::{
     Error, ErrorKind, Extensions, Phase, Profile, Proxy, Repository, validate_node_ref,
 };
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SubscriptionAction {
+    #[default]
+    Check,
+    Disable,
+    Hourly,
+    SixHours,
+    Daily,
+    Now,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct NodeReport {
+    pub nodes: Vec<(String, String)>,
+    pub subscription_available: bool,
+    pub interval_minutes: u32,
+    pub subscription_failed: bool,
+    pub updated_at: u64,
+}
+
 /// Local proxy discovery owns the last successful snapshot. Failed refreshes must retain it.
 pub trait NodeCatalog: Send + Sync {
     /// Only stable references and display names may leave the catalog.
     fn refresh(&self) -> Result<Vec<(String, String)>, Error>;
     fn keys(&self) -> Result<Vec<String>, Error>;
+    fn sync(&self, action: SubscriptionAction) -> Result<NodeReport, Error> {
+        if action != SubscriptionAction::Check {
+            return Err(ErrorKind::Precondition.into());
+        }
+        Ok(NodeReport {
+            nodes: self.refresh()?,
+            ..NodeReport::default()
+        })
+    }
 }
 
 struct FixedNodes(Vec<String>);
@@ -41,6 +70,10 @@ impl ProfileService {
 
     pub fn with_catalog(repo: Arc<dyn Repository>, catalog: Arc<dyn NodeCatalog>) -> Self {
         Self { repo, catalog }
+    }
+
+    pub fn sync_proxy_nodes(&self, action: SubscriptionAction) -> Result<NodeReport, Error> {
+        self.catalog.sync(action)
     }
 
     pub fn refresh_proxy_nodes(&self) -> Result<Vec<(String, String)>, Error> {

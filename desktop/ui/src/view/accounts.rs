@@ -5,7 +5,7 @@ use super::{
 use crate::accounts::Step;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn observed_at(ms: i64) -> String {
+pub(super) fn observed_at(ms: i64) -> String {
     let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
         return "时间未知".into();
     };

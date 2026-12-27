@@ -62,6 +62,19 @@ async fn authorization_is_checked_before_all_management_methods() -> Result<(), 
         valid.refresh_proxy_nodes().await?,
         [("test-node".to_owned(), "test-node".to_owned())]
     );
+    assert_eq!(
+        valid
+            .sync_proxy_nodes(profile_client::SubscriptionAction::Hourly)
+            .await,
+        Err(ClientError::Precondition)
+    );
+    assert!(
+        !valid
+            .sync_proxy_nodes(profile_client::SubscriptionAction::Check)
+            .await?
+            .subscription
+            .available
+    );
     assert_eq!(valid.start(&id, 1).await, Err(ClientError::Unimplemented));
     assert_eq!(
         valid.stop(&id, 1, &new_id()).await,

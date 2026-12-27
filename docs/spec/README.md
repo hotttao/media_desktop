@@ -9,7 +9,7 @@
 | [本机执行与交付](0001_desktop/0003_local_worker.md) | 2026-12-27 | 2026-12-27 | 本地替身及 Catalog 图片联调边界，真实站点接单条件另列 |
 | [桌面工作台布局](0001_desktop/0004_workspace.md) | 2026-12-27 | 2026-12-27 | 导航、浏览器切换与站点入口 |
 | [浏览器操作、跨平台扩展与内嵌评审](0001_desktop/0005_embedded-browser.md) | 2026-12-27 | 2026-12-27 | 侧栏与独立插件加载已在 Linux 验收，[CookieBridge 按浏览器启用](0001_desktop/0005_embedded-browser.md#cookiebridge) |
-| [Clash 节点刷新](0001_desktop/0006_proxy-refresh.md) | 2026-12-27 | 2026-12-27 | [本机发现、周期刷新与独立出口](../review/desktop/proxy-refresh/README.md) |
+| [Clash 节点刷新](0001_desktop/0006_proxy-refresh.md) | 2026-12-27 | 2026-12-27 | [本机发现、定时更新订阅与独立出口](../review/desktop/proxy-refresh/README.md) |
 
 [开发计划与验收点](../plan/0001_desktop/0001_browser_worker.md)
 

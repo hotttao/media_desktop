@@ -6,6 +6,31 @@ use std::{
 use volo_gen::desktop::browser_profile as wire;
 use volo_grpc::{Code, Request, Response, Status, metadata::AsciiMetadataValue};
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SubscriptionAction {
+    #[default]
+    Check,
+    Disable,
+    Hourly,
+    SixHours,
+    Daily,
+    Now,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct NodeReport {
+    pub nodes: Vec<(String, String)>,
+    pub subscription: SubscriptionStatus,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SubscriptionStatus {
+    pub available: bool,
+    pub interval_minutes: u32,
+    pub subscription_failed: bool,
+    pub updated_at: u64,
+}
+
 /// Allocate once per draft. Keep the ID across timeouts and reconciliation.
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
@@ -189,13 +214,45 @@ impl Client {
     }
 
     pub async fn refresh_proxy_nodes(&self) -> Result<Vec<(String, String)>, ClientError> {
-        let request = self.request(wire::RefreshProxyNodesRequest {});
-        let response = call(self.rpc.refresh_proxy_nodes(request)).await?;
-        Ok(response
+        Ok(self
+            .sync_proxy_nodes(SubscriptionAction::Check)
+            .await?
+            .nodes)
+    }
+
+    pub async fn sync_proxy_nodes(
+        &self,
+        action: SubscriptionAction,
+    ) -> Result<NodeReport, ClientError> {
+        use wire::SubscriptionAction as Raw;
+        let action = match action {
+            SubscriptionAction::Check => Raw::SUBSCRIPTION_ACTION_CHECK,
+            SubscriptionAction::Disable => Raw::SUBSCRIPTION_ACTION_DISABLE,
+            SubscriptionAction::Hourly => Raw::SUBSCRIPTION_ACTION_HOURLY,
+            SubscriptionAction::SixHours => Raw::SUBSCRIPTION_ACTION_SIX_HOURS,
+            SubscriptionAction::Daily => Raw::SUBSCRIPTION_ACTION_DAILY,
+            SubscriptionAction::Now => Raw::SUBSCRIPTION_ACTION_NOW,
+        };
+        let request = self.request(wire::RefreshProxyNodesRequest { action });
+        let response = timed_call(
+            self.rpc.refresh_proxy_nodes(request),
+            Duration::from_secs(23),
+        )
+        .await?;
+        let nodes = response
             .nodes
             .into_iter()
             .map(|node| (node.node_ref.to_string(), node.display_name.to_string()))
-            .collect())
+            .collect();
+        Ok(NodeReport {
+            nodes,
+            subscription: SubscriptionStatus {
+                available: response.subscription_available,
+                interval_minutes: response.interval_minutes,
+                subscription_failed: response.subscription_failed,
+                updated_at: response.updated_at,
+            },
+        })
     }
 
     pub async fn update(
@@ -305,7 +362,14 @@ impl Client {
 }
 
 async fn call<T>(rpc: impl Future<Output = Result<Response<T>, Status>>) -> Result<T, ClientError> {
-    tokio::time::timeout(Duration::from_secs(3), rpc)
+    timed_call(rpc, Duration::from_secs(3)).await
+}
+
+async fn timed_call<T>(
+    rpc: impl Future<Output = Result<Response<T>, Status>>,
+    timeout: Duration,
+) -> Result<T, ClientError> {
+    tokio::time::timeout(timeout, rpc)
         .await
         .map_err(|_| ClientError::Timeout)?
         .map(Response::into_inner)

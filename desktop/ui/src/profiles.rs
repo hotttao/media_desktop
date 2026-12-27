@@ -2,6 +2,7 @@ use crate::accounts::{self, Site};
 use std::collections::HashMap;
 mod browser;
 use profile_client::{Client, ClientError, Extensions, Phase, Profile, Proxy, new_id};
+use profile_client::{NodeReport, SubscriptionAction, SubscriptionStatus};
 
 // Login shortcuts are browser destinations only. Account verification
 // accepts the narrower accounts::Site type.
@@ -29,7 +30,8 @@ pub(super) enum Action {
     Reload,
     Poll,
     RefreshNodes,
-    Nodes(u64, Result<Vec<(String, String)>, ClientError>),
+    Subscription(SubscriptionAction),
+    Nodes(u64, Result<NodeReport, ClientError>),
     Accounts(accounts::Action),
     Browser(String, i64, Option<Destination>),
     Outcome(String, u64, Result<Profile, ClientError>),
@@ -114,7 +116,7 @@ pub(super) enum NodeStatus {
 }
 
 enum Call {
-    RefreshNodes,
+    RefreshNodes(SubscriptionAction),
     List,
     Browser(Profile, Option<Destination>),
     Check(String),
@@ -143,8 +145,8 @@ impl Request {
                 let result = client.get(&id).await;
                 return Action::Outcome(id, self.serial, result);
             }
-            Call::RefreshNodes => {
-                return Action::Nodes(self.serial, client.refresh_proxy_nodes().await);
+            Call::RefreshNodes(action) => {
+                return Action::Nodes(self.serial, client.sync_proxy_nodes(action).await);
             }
             Call::List => return Action::Listed(self.serial, client.list().await),
             Call::Get(id) => client.get(&id).await,
@@ -187,6 +189,7 @@ pub(super) struct Profiles {
     browsers: HashMap<String, browser::Flight>,
     pub nodes: Vec<(String, String)>,
     pub node_status: NodeStatus,
+    pub subscription: SubscriptionStatus,
     node_serial: u64,
     pub form: Option<Form>,
     pub loaded: bool,
@@ -201,6 +204,7 @@ impl Profiles {
         Self {
             nodes,
             node_status: NodeStatus::Idle,
+            subscription: SubscriptionStatus::default(),
             node_serial: 0,
             items: Vec::new(),
             accounts: None,
@@ -249,7 +253,7 @@ impl Profiles {
     // invalidate background lists, never the editor's request serial.
     fn begin(&mut self, call: Call) -> Request {
         let pending = match call {
-            Call::RefreshNodes => {
+            Call::RefreshNodes(_) => {
                 self.node_serial += 1;
                 self.node_status = NodeStatus::Refreshing;
                 return Request {
@@ -284,14 +288,20 @@ impl Profiles {
             // The catalog may refresh during a profile write or browser operation.
             // It never changes the proxy selected in a draft or saved profile.
             Action::RefreshNodes if self.node_status != NodeStatus::Refreshing => {
-                return Some(self.begin(Call::RefreshNodes));
+                return Some(self.begin(Call::RefreshNodes(SubscriptionAction::Check)));
+            }
+            Action::Subscription(op)
+                if self.node_status != NodeStatus::Refreshing && self.subscription.available =>
+            {
+                return Some(self.begin(Call::RefreshNodes(op)));
             }
             Action::Nodes(serial, result)
                 if serial == self.node_serial && self.node_status == NodeStatus::Refreshing =>
             {
                 self.node_status = match result {
-                    Ok(nodes) => {
-                        self.nodes = nodes;
+                    Ok(report) => {
+                        self.subscription = report.subscription;
+                        self.nodes = report.nodes;
                         NodeStatus::Updated
                     }
                     Err(_) => NodeStatus::Failed,

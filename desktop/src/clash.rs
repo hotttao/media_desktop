@@ -1,7 +1,8 @@
 //! Discovery keeps only labels and opaque keys. A launch must resolve its
 //! selected key again. Never serialize a whole Clash configuration to the UI.
 use crate::config::{self, Node};
-use profile_service::{Error, ErrorKind, NodeCatalog};
+use profile_service::{Error, ErrorKind, NodeCatalog, NodeReport, SubscriptionAction};
+mod subscription;
 use ring::digest::{SHA256, digest};
 use serde_json::Value;
 use std::{
@@ -17,7 +18,7 @@ const VERGE: &str = "io.github.clash-verge-rev.clash-verge-rev";
 pub struct Directory {
     root: PathBuf,
     source: Option<PathBuf>,
-    snapshot: RwLock<Labels>,
+    snapshot: RwLock<subscription::Snapshot>,
     refreshing: Mutex<()>,
 }
 
@@ -110,7 +111,13 @@ impl Directory {
             return Err(invalid());
         }
         if !path.try_exists()? && env::var_os("MEDIA_DESKTOP_CLASH_CONFIG").is_none() {
-            if self.snapshot.read().map_err(|_| invalid())?.is_empty() {
+            if self
+                .snapshot
+                .read()
+                .map_err(|_| invalid())?
+                .labels
+                .is_empty()
+            {
                 return Ok((labels, None));
             }
             return Err(invalid());
@@ -149,14 +156,17 @@ impl Directory {
     }
 
     pub fn resolve(&self, key: &str) -> io::Result<Route> {
-        let expected = self
-            .snapshot
-            .read()
-            .map_err(|_| invalid())?
+        let snapshot = self.snapshot.read().map_err(|_| invalid())?;
+        if let Some(route) = self.subscribed_route(&snapshot, key)? {
+            return Ok(route);
+        }
+        let expected = snapshot
+            .labels
             .iter()
             .find(|(id, _)| id == key)
             .cloned()
             .ok_or_else(invalid)?;
+        drop(snapshot);
         let (labels, route) = self.read(Some(key))?;
         if !labels.contains(&expected) {
             return Err(invalid());
@@ -167,19 +177,21 @@ impl Directory {
 
 impl NodeCatalog for Directory {
     fn refresh(&self) -> Result<Labels, Error> {
-        let _gate = self
-            .refreshing
-            .try_lock()
-            .map_err(|_| ErrorKind::Unavailable)?;
-        let (labels, _) = self.read(None).map_err(|_| ErrorKind::Unavailable)?;
-        *self.snapshot.write().map_err(|_| ErrorKind::Internal)? = labels.clone();
-        Ok(labels)
+        Ok(self.sync(SubscriptionAction::Check)?.nodes)
+    }
+    fn sync(&self, action: SubscriptionAction) -> Result<NodeReport, Error> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| ErrorKind::Internal)?
+            .as_secs();
+        self.sync_at(action, now, subscription::download)
     }
     fn keys(&self) -> Result<Vec<String>, Error> {
         Ok(self
             .snapshot
             .read()
             .map_err(|_| ErrorKind::Internal)?
+            .labels
             .iter()
             .map(|(id, _)| id.clone())
             .collect())

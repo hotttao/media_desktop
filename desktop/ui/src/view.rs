@@ -134,6 +134,7 @@ impl Profiles {
         let (state, tone) = match self.node_status {
             NodeStatus::Idle => ("待刷新", MUTED),
             NodeStatus::Refreshing => ("刷新中…", ACCENT),
+            NodeStatus::Updated if self.subscription.subscription_failed => ("使用已有列表", MUTED),
             NodeStatus::Updated => ("已刷新", ACCENT),
             NodeStatus::Failed if n == 0 => ("刷新失败，请重试", RED),
             NodeStatus::Failed => ("刷新失败，保留上次列表", RED),

@@ -22,7 +22,7 @@ use std::{
 };
 
 #[cfg(windows)]
-fn system_tool(name: &str) -> std::io::Result<PathBuf> {
+pub(crate) fn system_tool(name: &str) -> std::io::Result<PathBuf> {
     std::env::var_os("SystemRoot")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())

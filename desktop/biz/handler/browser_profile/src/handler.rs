@@ -97,18 +97,36 @@ impl wire::BrowserProfileService for Handler {
 
     async fn refresh_proxy_nodes(
         &self,
-        _: Request<wire::RefreshProxyNodesRequest>,
+        request: Request<wire::RefreshProxyNodesRequest>,
     ) -> Result<Response<wire::RefreshProxyNodesResponse>, Status> {
-        self.execute(|service, _| {
-            let nodes = service
-                .refresh_proxy_nodes()?
+        use profile_service::SubscriptionAction as Op;
+        use wire::SubscriptionAction as Raw;
+        let action = match request.into_inner().action {
+            Raw::SUBSCRIPTION_ACTION_CHECK => Op::Check,
+            Raw::SUBSCRIPTION_ACTION_DISABLE => Op::Disable,
+            Raw::SUBSCRIPTION_ACTION_HOURLY => Op::Hourly,
+            Raw::SUBSCRIPTION_ACTION_SIX_HOURS => Op::SixHours,
+            Raw::SUBSCRIPTION_ACTION_DAILY => Op::Daily,
+            Raw::SUBSCRIPTION_ACTION_NOW => Op::Now,
+            _ => return Err(Status::invalid_argument("invalid subscription action")),
+        };
+        self.execute(move |service, _| {
+            let report = service.sync_proxy_nodes(action)?;
+            let nodes = report
+                .nodes
                 .into_iter()
                 .map(|(key, name)| wire::ProxyNode {
                     node_ref: key.into(),
                     display_name: name.into(),
                 })
                 .collect();
-            Ok(wire::RefreshProxyNodesResponse { nodes })
+            Ok(wire::RefreshProxyNodesResponse {
+                nodes,
+                subscription_available: report.subscription_available,
+                interval_minutes: report.interval_minutes,
+                subscription_failed: report.subscription_failed,
+                updated_at: report.updated_at,
+            })
         })
         .await
         .map_err(status)
