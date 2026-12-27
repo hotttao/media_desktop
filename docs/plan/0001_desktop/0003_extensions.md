@@ -3,6 +3,6 @@
 [规格](../../spec/0001_desktop/0005_embedded-browser.md#cookiebridge) · [领域](../../ddd/desktop/domain/0001-browser-profile/browser-profile.md) · [运行流程](../../ddd/desktop/workflow/0001-browser-lifecycle/browser-lifecycle.md)
 
 - [ ] P1　配置值对象、迁移、管理协议。验证四种组合、旧配置、并发和重启。
-- [ ] P2　独立 MV3 侧栏和账号助手，使用虚构数据检查站点隔离、清空、权限与失败提示。
+- [ ] P2　独立 MV3 侧栏与外部 CookieBridge 的加载器。使用本地无权限测试包检查两包隔离、草稿、清空、权限与失败提示。
 - [ ] P3　配置表单、站点入口与运行核验，依赖前两步。验证错版本、未启用和浏览器失败互不混淆。
 - [ ] P4　隔离浏览器验收，检查三端支持范围、文档和回归。不操作真实账户或生产服务。

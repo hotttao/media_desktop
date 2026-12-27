@@ -1,6 +1,6 @@
 # 浏览器操作、跨平台扩展与工作台内嵌方案
 
-**2026-12-27 · 待评审，仅方案**　[现有布局](0004_workspace.md) · [浏览器生命周期](0001_browser_profile.md) · [站点身份](0002_site_account.md) · [早期选型和豆包实测](../../../../media_infra/docs/spec/0013_desktop-browser-worker.md)
+**2026-12-27 · 桌面扩展实施中，CEF 暂缓**　[现有布局](0004_workspace.md) · [浏览器生命周期](0001_browser_profile.md) · [站点身份](0002_site_account.md) · [早期选型和豆包实测](../../../../media_infra/docs/spec/0013_desktop-browser-worker.md)
 
 ## 调整后的建议
 
@@ -44,7 +44,7 @@
 
 ## CookieBridge 按浏览器启用
 
-[采集需求与服务分工](../../../../media_infra/docs/human/0022_crawler/0001_crawler.md) · 2026-12-27 · 待评审。当前范围是桌面端与浏览器扩展的交互。采集服务由服务端独立部署，用户电脑无需运行采集后端。
+[采集需求与服务分工](../../../../media_infra/docs/human/0022_crawler/0001_crawler.md) · 2026-12-27 · 以本节末尾的实施规格为准。当前范围是桌面端与浏览器扩展的交互。采集服务由服务端独立部署，用户电脑无需运行采集后端。
 
 ### 建议
 
@@ -80,7 +80,8 @@
 - [扩展选择](../../ddd/desktop/domain/0001-browser-profile/browser-profile.md)随浏览器配置写入。SQL 迁移 0003 在 browser_profiles 增加 side_panel 和 cookie_bridge 两列，严格布尔，默认零。保留原有版本、停止态、占用和退役约束。迁移验证旧库升级和重开。
 - 在 browser_profile.proto 中增加 Extensions { side_panel, cookie_bridge }。BrowserProfile 第 7、8 字段为 extensions 和 extension_state。Create、Update 分别追加第 4、5 个可选消息，旧调用创建默认关闭、更新保留。运行状态 Off、Pending、Ready、Unavailable 只在读模型合成。沿用管理鉴权，不下发任意扩展目录。新增 douyin、xiaohongshu 两个固定打开入口，仅供登录，不接入身份探测。
 - [启停](../../ddd/desktop/workflow/0001-browser-lifecycle/browser-lifecycle.md)通过独占实例的私有管道检查扩展页，沿用配置和运行身份，替代前述 Native Messaging 配对提议。仅认可随程序发布的固定版本与所选组合。优先使用受管 Chromium，原资料不跨内核迁移。不支持时显示不可用，正常浏览仍可用。
-- 实现独立的 Manifest V3 配套扩展。侧栏使用 Chrome Side Panel API，按工具栏按钮展开，提供当前配置的站点快捷入口、可复制提示词和可清空的本地任务草稿。只开 CookieBridge 时通过弹出页访问账号助手，同时启用时在侧栏显示。站点分别打开、确认本机使用意向和取消，不接管用户输入。授权服务尚未接入时标注未接入。禁止收集或上传 Cookie、密码、验证码、网页正文。旧版插件不能原样随应用分发。
+- **按用户确认拆成两个 Manifest V3 包。** 内置 Media Desktop 侧栏使用 Chrome Side Panel API，点击工具栏按钮展开，提供站点入口、可复制提示词和可清空的本地草稿。原 CookieBridge 由 MediaCrawlerPro 独立交付，单独的扩展 ID、权限、数据、图标和升级周期。由它直接连接 media_infra，桌面端和侧栏都不代理该连接。桌面端保留抖音、小红书登录入口。去掉早期合并方案的本机使用意向，不把它当作原版插件或授权。
+- **按包核验，互不阻塞。** 通过本机环境指定可信的 CookieBridge 构建目录，不随桌面程序分发第三方源码。只支持经审核的受限权限版本，旧版 1.2.0 涉及全站点会话访问和本地旧服务，显示不兼容。按本次运行检查两个包的独立标识、版本和加载情况。两者都选、仅一项通过时，在第 8 字段分别用 SidePanelOnly、CookieBridgeOnly 表示。只启用一项时该项通过仍为 Ready。缺包、错包和失败均不显示成已授权。不实现插件到平台的通信。
 - 桌面入口负责组装、验证和进程生命周期。界面只经已有管理客户端操作，配置表不保存插件内容。见[实施计划](../../plan/0001_desktop/0003_extensions.md)。
 
 ## 网站自动化与 Worker
