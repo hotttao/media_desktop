@@ -8,3 +8,11 @@
 - [x] P4　更新工作台入口、使用手册和验收记录。在 Chromium 上验证真实扩展，运行 Rust 及扩展回归。
 
 设计提交 `40361f6` · 实现提交 `c1dd719` · [验收步骤、界面与待验范围](../../review/desktop/muse-video/README.md)
+
+## 设备执行
+
+[跨服务计划](../../../../media_infra/docs/plan/0011_worker-capability-mcp.md)。先验收受限领取及回执，对本地站点替身验证自动执行与失败暂停，再核实真实交付。
+
+- [x] 专用设备按部署授权单次或持续领取。离线 Chromium 覆盖手动和自动流程，Rust 覆盖重领和丢回执。
+- [x] 从已授权的真实双图测试消息回读原片，分块回传测试 Catalog，核对视频和来源。[结果与边界](../../spec/0001_desktop/0003_local_worker.md#muse-自动执行)
+- [ ] 用实际工作区 OAuth 验收一次从 Agent 发起到原 Job 返回资源 ID 的新任务。

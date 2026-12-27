@@ -2,6 +2,7 @@
 mod claim;
 mod engine;
 mod extension;
+pub(crate) mod muse;
 mod pipe;
 mod proxy;
 mod site;

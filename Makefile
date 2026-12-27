@@ -1,7 +1,8 @@
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 
-.PHONY: help install-hooks idl build run worker-once smoke check check-extension smoke-extension smoke-muse
+.PHONY: help install-hooks idl build run worker-once muse-once muse-worker smoke check check-extension smoke-extension smoke-muse
 help:
+	@echo "make muse-worker    运行显式授权的 Muse 队列，muse-once 只处理一次"
 	@echo "make install-hooks  安装本仓库的 Git 提交检查"
 	@echo "make idl            从 Protobuf 生成并编译 Volo 协议"
 	@echo "make build          编译工作区"
@@ -27,6 +28,12 @@ run:
 
 worker-once:
 	cargo run --locked -p media-desktop -- --worker-once
+
+muse-once:
+	cargo run --locked -p media-desktop -- --muse-once
+
+muse-worker:
+	cargo run --locked -p media-desktop -- --muse-worker
 
 smoke:
 	cargo run --locked -p media-desktop -- --smoke

@@ -39,7 +39,7 @@ fn resource(id: &str) -> Result<Value> {
     )
 }
 
-enum Reply {
+pub(super) enum Reply {
     Data(Value),
     Expired,
     Disconnect,
@@ -83,9 +83,16 @@ fn serve(listener: TcpListener, replies: Vec<Reply>) -> Result<Vec<Value>> {
         assert_eq!(items.len(), 1);
         let write = matches!(
             params["name"].as_str(),
-            Some("claim_job_step" | "renew_job_step" | "complete_job_step")
+            Some("claim_job_step" | "renew_job_step" | "complete_job_step" | "pause_job_step")
         );
-        assert_eq!(items[0]["request_key"].as_str().is_some_and(is_id), write);
+        if params["name"] == "stage_job_video_part" {
+            let key = items[0]["request_key"]
+                .as_str()
+                .ok_or("expected part key")?;
+            assert!(key.strip_suffix("-0").is_some_and(is_id));
+        } else {
+            assert_eq!(items[0]["request_key"].as_str().is_some_and(is_id), write);
+        }
         requests.push(params.clone());
         let row = match reply {
             Reply::Data(data) => json!({"data":data}),
@@ -112,7 +119,7 @@ fn serve(listener: TcpListener, replies: Vec<Reply>) -> Result<Vec<Value>> {
     Ok(requests)
 }
 
-fn fixture(
+pub(super) fn fixture(
     replies: Vec<Reply>,
     execute: impl FnOnce(&mut Config) -> Result<()>,
 ) -> Result<Vec<Value>> {
@@ -141,7 +148,7 @@ fn fixture(
     Ok(requests)
 }
 
-fn item(request: &Value) -> &Value {
+pub(super) fn item(request: &Value) -> &Value {
     &request["arguments"]["items"][0]
 }
 

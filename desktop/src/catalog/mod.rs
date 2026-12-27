@@ -1,6 +1,6 @@
-//! Explicitly enabled local test worker for one deterministic builtin.copy step.
-//! This protocol cannot authorize site actions, billing or production dispatch.
+//! Loopback Catalog clients. Site execution uses its own opt-in queue and journal.
 mod journal;
+pub(crate) mod muse;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -52,6 +52,8 @@ struct Config {
 
 #[derive(Debug)]
 enum Failure {
+    Disconnected,
+    InvalidVideo,
     LostLease,
     TargetMismatch,
 }
@@ -59,6 +61,10 @@ enum Failure {
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Disconnected => {
+                f.write_str("Catalog response lost. Rerun with the same state directory.")
+            }
+            Self::InvalidVideo => f.write_str("Catalog rejected video"),
             Self::LostLease => write!(f, "Catalog lease expired or cancelled"),
             Self::TargetMismatch => write!(f, "unexpected Catalog operation or result"),
         }
@@ -203,7 +209,7 @@ fn canonical_id(value: &Value) -> Result<&str> {
         .ok_or(Failure::TargetMismatch)?)
 }
 
-fn hash(bytes: &[u8]) -> String {
+pub(crate) fn hash(bytes: &[u8]) -> String {
     digest(&SHA256, bytes)
         .as_ref()
         .iter()
@@ -217,6 +223,9 @@ fn request_key() -> String {
 
 impl Config {
     fn validate(&self) -> Result<()> {
+        self.validate_target(true)
+    }
+    fn validate_target(&self, test: bool) -> Result<()> {
         let port = self
             .url
             .strip_prefix("http://127.0.0.1:")
@@ -225,8 +234,9 @@ impl Config {
             .filter(|port| *port > 0)
             .ok_or("Catalog requires an explicit IPv4 loopback /mcp URL")?;
         let test_name = |name: &str| {
-            name.starts_with("test-")
-                && (6..=96).contains(&name.len())
+            (!test || (name.starts_with("test-") && name.len() >= 6))
+                && (1..=96).contains(&name.len())
+                && name.as_bytes()[0].is_ascii_alphanumeric()
                 && name
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
@@ -282,7 +292,10 @@ impl Config {
                     return Ok(None);
                 }
                 Err(err) => {
-                    if err.is::<Failure>() {
+                    if matches!(
+                        err.downcast_ref::<Failure>(),
+                        Some(Failure::LostLease | Failure::TargetMismatch | Failure::InvalidVideo)
+                    ) {
                         journal.finish(Some("quarantined"))?;
                     }
                     return Err(err);
@@ -395,6 +408,9 @@ impl Config {
             json!({"resource_id":id, "include_content":true}),
             None,
         )?;
+        Self::validate_image(id, &data)
+    }
+    fn validate_image(id: &str, data: &Value) -> Result<(String, String)> {
         let encoded = data["content_base64"]
             .as_str()
             .filter(|s| s.len() <= 1_398_104)

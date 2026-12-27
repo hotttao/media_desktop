@@ -209,6 +209,71 @@ try {
       document.getElementById("prompt").value,Object.keys(await chrome.storage.local.get(null)).length];
   })()`), [0,true,"",0]);
   console.log("Muse fixture passed: ordered files, paste, text, conflict protection, no double upload or send");
+  const main = await app.tab(sample + '<button>设置</button><div role="log" id="messages"></div>');
+  for (const path of ["../../muse.js","../../muse-page.js","../../../src/browsers/muse.js"]) {
+    await main.evaluate(readFileSync(new URL(path,import.meta.url),"utf8") + "\ntrue");
+  }
+  const evaluate = main.evaluate;
+  const poll = () => evaluate('runMuse("poll")');
+  await evaluate('document.body.insertAdjacentHTML("beforeend",\'<button id="login">登录</button>\')');
+  assert.equal((await evaluate('runMuse("check")')).pause, "login_required");
+  await evaluate('login.remove()');
+  const input = await evaluate(`(() => {
+    const data = document.createElement("canvas").toDataURL().split(",")[1];
+    return {token:"MD-test", prompt:"几何动画", images:[1,2].map(i => ({name:i+".png", type:"image/png", data}))};
+  })()`);
+  assert.equal((await evaluate('runMuse("prepare",' + JSON.stringify(input) + ')')).ready,true);
+  await evaluate('document.body.insertAdjacentHTML("beforeend",\'<div role="dialog" id="pay">请升级</div>\')');
+  assert.equal((await evaluate('runMuse("send")')).pause,"payment_required");
+  assert.equal(await evaluate('record.clicks'),0);
+  await evaluate('pay.remove()');
+  assert.equal((await evaluate('runMuse("send")')).sent,true);
+  assert.ok((await evaluate('runMuse("send")')).pause);
+  assert.equal(await evaluate('record.clicks'),1);
+
+  // The waiting animation is also a valid blob MP4. Only the next
+  // assistant turn's unique video card and matching preview count.
+  const message = (role,id,body) => '<div data-message-item data-message-role="'+role+
+    '" data-message-id="'+id+'" data-message-turn-id="'+id+'">'+body+'</div>';
+  const card = '<div data-hatch-thread-media role="button" aria-label="打开动画视频clip.mp4">clip</div>';
+  const chat = message("assistant","old",card) + message("user","sent","MD-test");
+  const show = html => evaluate('messages.innerHTML='+JSON.stringify(chat+html));
+  await show(message("assistant","reply",'<div role="img" aria-label="Muse虚拟形象"><video></video></div>'));
+  await evaluate(`
+    function simulatePlayer(v) {
+      v.src = URL.createObjectURL(new Blob([new Uint8Array(64)],{type:"video/mp4"}));
+      Object.defineProperties(v,{readyState:{value:2},videoWidth:{value:960}, videoHeight:{value:720}, duration:{value:5}});
+    }
+    simulatePlayer(document.querySelector("video"));
+  `);
+  assert.deepEqual(await poll(),{});
+  await show(message("assistant","reply",card+card));
+  assert.equal((await poll()).pause,"result_unknown");
+  await show(message("user","other","another request")+message("assistant","reply",card));
+  assert.equal((await poll()).pause,"result_unknown");
+  await show(message("assistant","reply","额度不足"));
+  assert.equal((await poll()).pause,"payment_required");
+  await show(message("assistant","reply",card));
+  await evaluate(`
+    messages.lastElementChild.firstElementChild.onclick = () => {
+      document.body.insertAdjacentHTML("beforeend",'<div role="dialog"><p id="nameLine">wrong.mp4</p><div role="group"><video></video></div></div>');
+      simulatePlayer(document.querySelector("[role=dialog] video"));
+    }
+  `);
+  assert.deepEqual(await poll(),{});
+  assert.equal((await poll()).pause,"result_unknown");
+  await evaluate('nameLine.innerText="clip.mp4"; window.player=document.querySelector("[role=group] video"); player.remove()');
+  assert.deepEqual(await poll(),{});
+  await evaluate('document.querySelector("[role=group]").append(player)');
+  assert.deepEqual(await poll(),{});
+  await evaluate('window.realFetch=fetch; window.fetch=async()=>{throw Error("transient")}');
+  assert.deepEqual(await poll(),{});
+  await evaluate('window.fetch=realFetch');
+  const complete = await poll();
+  assert.equal(complete.bytes,64);
+  assert.equal(complete.sha256, (await import("node:crypto")).createHash("sha256").update(Buffer.alloc(64)).digest("hex"));
+  assert.equal((await evaluate('runMuse("chunk",{start:0})')).content,Buffer.alloc(64).toString("base64"));
+  console.log("Muse Worker passed login, payment, one submission, ambiguous replies and exact MP4 preview");
 } finally {
   await app.close();
   rmSync(dir, { recursive: true, force: true });

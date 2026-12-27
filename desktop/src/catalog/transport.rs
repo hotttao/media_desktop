@@ -67,7 +67,13 @@ impl Config {
         };
         let response = child.wait_with_output()?;
         if sent.is_err() || !response.status.success() {
-            return Err("Catalog response lost; rerun with the same state directory".into());
+            return Err(Box::new(Failure::Disconnected));
+        }
+        if [b"\n502", b"\n503", b"\n504"]
+            .iter()
+            .any(|suffix| response.stdout.ends_with(*suffix))
+        {
+            return Err(Box::new(Failure::Disconnected));
         }
         let body = response
             .stdout
@@ -86,6 +92,11 @@ impl Config {
         let row = &rows[0];
         if row["code"] == "lease_expired" || row["code"] == "job_state_conflict" {
             return Err(Box::new(Failure::LostLease));
+        }
+        if tool == "complete_job_step"
+            && (row["code"] == "invalid_input" || row["code"] == "reference_conflict")
+        {
+            return Err(Box::new(Failure::InvalidVideo));
         }
         if result["isError"] == true || row.get("code").is_some() {
             return Err("Catalog tool rejected request".into());

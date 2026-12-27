@@ -103,7 +103,28 @@ listeners:
 
 工作台启动时不主动领取任务。按照 [Catalog 接入和实测记录](docs/review/desktop/catalog.md) 准备本机测试服务、独立队列、测试凭据和私有状态目录后运行 `make worker-once`。每次只处理一项 `builtin.copy` 图片复制。没有任务时直接退出。断线时保留原请求键和状态，用相同配置再次运行。入口只接受回环 HTTP，依赖 `/usr/bin/curl`。
 
-该命令与浏览器账号分离。站点操作的就绪判定和中断恢复由[本机替身验收](docs/review/desktop/recovery.md)。生产 WorkerService、自动领取网站生成任务和视频交付未开放。
+该命令与浏览器账号分离。站点操作的就绪判定和中断恢复由[本机替身验收](docs/review/desktop/recovery.md)。Muse 自动执行有单独的启动入口。
+
+## Muse 自动执行
+
+先在[Workflow 管理端](../media_workflow/workflow/biz/workflow/runtime/README.md#通过-mcp-直接调用-worker)发布 `muse.video`，使用独立的 `pull:desktop` 队列。工作台中选定专用浏览器，登录 Muse，确认使用的账号、代理和免费权益。保存要保留的内容，停止该受管浏览器。无需停止系统 Clash。用相同系统用户、图形会话和桌面数据目录执行下列命令。
+
+```bash
+export MEDIA_CATALOG_URL=http://127.0.0.1:18093/mcp
+export MEDIA_CATALOG_DEVICE=desktop
+export MEDIA_CATALOG_STATE_DIR="$HOME/.local/state/media-desktop/muse-worker"
+export MEDIA_MUSE_PROFILE='<工作台中该配置的 32 位十六进制 ID>'
+export MEDIA_MUSE_AUTO=free-only
+read -r -s -p '专用 worker 令牌 ' CATALOG_WORKER_TOKEN
+export CATALOG_WORKER_TOKEN
+make muse-worker
+```
+
+- `make muse-once` 只处理一次。可用 `MEDIA_CATALOG_JOB_ID` 指定一项作业。常驻模式空队列每 8 秒轮询，串行执行。只启动桌面窗口不会自动领取。当前联调入口要求本机 IPv4 回环和 `/usr/bin/curl`，仅在 Linux 验收。不要向 Agent 提供设备令牌。
+- 启用即允许该队列的任务将有序图片和提示词发送到所选资料中已登录的 Muse。要求使用仅有免费权益的专用账号。程序会检查可见的登录、付款和确认提示，无法读取可靠的剩余免费额度、静默扣费记录或持久账号 ID。不要在该配置中切换账号或绑定自动付款方式。
+- 视频框出现后程序等待同一轮回复中的唯一视频，核对预览文件名和播放器，读取完整 MP4 并交付。站点若只给文字、要求付费或需要登录，任务会暂停。单次结果等待上限 10 分钟。浏览器或网络故障时保留私有状态目录，用相同端点、令牌、设备和配置重启。已有提交意图时不会再次点击发送。
+- Agent 查询 `get_job`。成功取 `outputs.video`。paused 时查看 `error`，仅确定未上传的登录和启动问题允许管理员修复后 `resume_job`。其他情况先核对原消息。不要换请求键碰运气。没有收到回执的文件可能保留在权限 0700 的状态目录中，确认任务处理完再清理。
+- 用 `make smoke-muse` 运行离线页面测试。用 `make check` 验证重复领取、分片和回执丢失。详见[本地执行规格](docs/spec/0001_desktop/0003_local_worker.md#muse-自动执行)。
 
 ## 从一次调用读代码
 

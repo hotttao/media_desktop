@@ -17,7 +17,15 @@ fn main() -> AppResult {
         [] => false,
         [arg] if arg == "--smoke" => true,
         [arg] if arg == "--worker-once" => return catalog::run(),
-        _ => return Err("usage: media-desktop [--smoke | --worker-once]".into()),
+        [arg] if arg == "--muse-worker" || arg == "--muse-once" => {
+            return catalog::muse::run(arg == "--muse-once");
+        }
+        _ => {
+            return Err(
+                "usage: media-desktop [--smoke | --worker-once | --muse-worker | --muse-once]"
+                    .into(),
+            );
+        }
     };
     let runtime = Builder::new_multi_thread()
         .worker_threads(2)

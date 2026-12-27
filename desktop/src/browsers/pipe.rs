@@ -263,7 +263,7 @@ impl Chrome {
         self.call(method, params, session, Duration::from_millis(900))
     }
 
-    fn call(
+    pub(super) fn call(
         &mut self,
         method: &str,
         params: Value,
