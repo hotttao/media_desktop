@@ -4,7 +4,7 @@
 
 用户可以在 A 中登录豆包甲和 Muse 丙，在 B 中登录豆包乙。A、B 可选不同的 Clash 节点。关闭 A 后仍能找到这组配置，下次启动时须重新核验实际身份。豆包甲的某项权益用尽，仅影响相关操作。已交给甲的调用不能自动换成乙。
 
-本仓库有一个[桌面进程](../../desktop/)。它管理浏览器，也承担 [media_workflow 执行端](../../../media_workflow/docs/ddd/worker/BOUNDARY.md)的本机拉取角色。前者是本仓库新增的业务模型，后者复用已有的执行语义。本页描述设计目标。当前可运行的是 Iced 窗口与 [Volo 本机健康检查](../../idl/desktop/health.proto)。
+本仓库有一个[桌面进程](../../desktop/)。它管理浏览器，也承担 [media_workflow 执行端](../../../media_workflow/docs/ddd/worker/BOUNDARY.md)的本机拉取角色。前者是本仓库新增的业务模型，后者复用已有的执行语义。本页描述设计目标。当前可运行的是浏览器配置管理与 [Volo 本机健康检查](../../idl/desktop/health.proto)，见 [P1 验收记录](../review/desktop/browser-profile/README.md)。
 
 ## 服务与决定权
 

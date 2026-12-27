@@ -10,4 +10,4 @@
 
 [开发计划与验收点](../plan/0001_desktop/0001_browser_worker.md)
 
-三份规格只约束 `desktop`。本机协议与两份 SQLite 定义已经入库。当前可运行的程序仅提供健康检查。业务验收状态以实际测试记录为准。
+三份规格只约束 `desktop`。配置管理与健康检查已可运行，详见[P1 验收记录](../review/desktop/browser-profile/README.md)。启停、站点操作与工作流接单尚未接入。

@@ -8,6 +8,8 @@
 
 P1 只管理配置。保存时不会创建 Chrome 目录或启动浏览器，也不会连接 Clash、登录网站或领取工作流任务。窗口顶栏的「重新检测」仅检测本机通信。
 
+[P1 窗口演示、并发冲突与验收结果](docs/review/desktop/browser-profile/README.md)
+
 ## 启动
 
 在 Linux 上准备 [Rustup](https://rust-lang.org/tools/install/)、C 链接器、Make、Git 和 Python 3（测试使用其标准库中的 SQLite 3.37 或更新版本）。使用当前 stable 工具链，包含 rustfmt 和 Clippy。图形模式还需要 X11 或 Wayland 会话和中文字体。本机验证使用 Debian、Rust 1.101.0、X11 与 Noto Sans CJK。
