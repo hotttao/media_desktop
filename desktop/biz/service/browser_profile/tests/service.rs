@@ -95,3 +95,21 @@ fn rejects_invalid_targets_before_storage_and_preserves_store_failures() {
         Err(ErrorKind::Conflict)
     );
 }
+
+#[test]
+fn unavailable_nodes_block_reservation_but_allow_repair() -> Result<(), Error> {
+    let without_node = service(vec![]);
+    assert_eq!(
+        without_node.begin_start(ID, 3, ID).map_err(|e| e.kind()),
+        Err(ErrorKind::Precondition)
+    );
+    let api = service(vec!["old".into()]);
+    assert_eq!(
+        api.begin_start(ID, 3, "untrusted").map_err(|e| e.kind()),
+        Err(ErrorKind::Invalid)
+    );
+    let starting = api.begin_start(ID, 3, ID)?;
+    assert_eq!(starting.phase, Phase::Starting);
+    assert_eq!(starting.session_id.as_deref(), Some(ID));
+    Ok(())
+}

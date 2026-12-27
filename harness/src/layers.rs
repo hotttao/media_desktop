@@ -64,7 +64,7 @@ impl Layer {
         match self {
             Entry => matches!(name, "tokio" | "getrandom" | "serde" | "serde_json"),
             Ui => name == "iced",
-            Client if name == "uuid" => true,
+            Client | Workflow if name == "uuid" => true,
             Handler | Client => matches!(name, "tokio" | "volo" | "volo-grpc" | "thiserror"),
             Generated => matches!(name, "volo" | "volo-grpc" | "volo-build" | "pilota"),
             Workflow | Service => name == "thiserror",
@@ -93,6 +93,9 @@ mod tests {
         }
         assert!(Handler.allows(Generated) && Client.allows(Generated));
         assert!(Service.allows(Domain) && Workflow.allows(Service));
+        assert!(Workflow.allows_external("uuid", None));
+        assert!(!Domain.allows_external("uuid", None));
+        assert!(!Service.allows_external("uuid", None));
         assert!(!Domain.allows(Shared) && !Ui.allows(Service));
     }
 

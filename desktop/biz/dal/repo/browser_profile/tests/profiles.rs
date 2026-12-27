@@ -136,3 +136,73 @@ fn in_use_profiles_require_release_then_unbinding_before_retirement() -> TestRes
     assert_eq!(repo.change(A, 4, Change::Retire)?.phase, Phase::Retired);
     Ok(())
 }
+
+#[test]
+fn competing_starts_and_late_reports_only_affect_the_reserved_session() -> TestResult {
+    let root = tempdir()?;
+    let path = root.path().join("desktop.sqlite3");
+    let first = SqliteProfiles::open(&path)?;
+    let second = SqliteProfiles::open(&path)?;
+    first.insert(&Profile::new(A, direct("A")?)?)?;
+
+    let barrier = Barrier::new(2);
+    let (one, two) = thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            barrier.wait();
+            first.change(A, 1, Change::Start(A.into()))
+        });
+        barrier.wait();
+        let second = second.change(A, 1, Change::Start(B.into()));
+        (writer.join(), second)
+    });
+    let accepted = match (one.map_err(|_| "writer panicked")?, two) {
+        (Ok(saved), Err(err)) | (Err(err), Ok(saved)) => {
+            assert_eq!(err.kind(), ErrorKind::Conflict);
+            saved
+        }
+        other => panic!("both starts must compare against the same version, got {other:?}"),
+    };
+    assert_eq!(accepted.phase, Phase::Starting);
+    let session = accepted.session_id.ok_or("missing reservation")?;
+    let other = if session == A { B } else { A };
+    reject(
+        second.change(A, 2, Change::Stop(other.into())),
+        ErrorKind::Precondition,
+    );
+    let stop = first.change(A, 2, Change::Stop(session.clone()))?;
+    assert_eq!(stop.phase, Phase::Stopping);
+
+    let report = |from, observed| Change::Report {
+        from,
+        session_id: session.clone(),
+        observed,
+    };
+    reject(
+        second.change(A, 2, report(Phase::Starting, Phase::Running)),
+        ErrorKind::Conflict,
+    );
+    assert_eq!(first.get(A)?, stop);
+    let lost = second.change(A, 3, report(Phase::Stopping, Phase::Uncertain))?;
+    assert_eq!(lost.session_id.as_ref(), Some(&session));
+    reject(
+        first.change(A, 4, report(Phase::Uncertain, Phase::Running)),
+        ErrorKind::Precondition,
+    );
+    reject(
+        first.change(A, 4, Change::Start(other.into())),
+        ErrorKind::Precondition,
+    );
+    drop((first, second));
+
+    let reopened = SqliteProfiles::open(&path)?;
+    assert_eq!(reopened.get(A)?, lost);
+    let stopped = reopened.change(A, 4, report(Phase::Uncertain, Phase::Stopped))?;
+    assert_eq!(stopped.session_id, None);
+    let next = reopened.change(A, 5, Change::Start(other.into()))?;
+    reject(
+        reopened.change(A, 6, report(Phase::Starting, Phase::Stopped)),
+        ErrorKind::Precondition,
+    );
+    assert_eq!(reopened.get(A)?, next);
+    Ok(())
+}

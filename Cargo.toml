@@ -11,6 +11,7 @@ members = [
     "desktop/biz/dal/repo/browser_profile",
     "desktop/biz/handler/browser_profile",
     "desktop/biz/shared/client/browser_profile",
+    "desktop/biz/workflow/browser_lifecycle",
     "internal/volo_gen",
     "harness",
 ]

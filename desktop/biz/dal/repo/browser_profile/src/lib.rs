@@ -99,26 +99,33 @@ impl Repository for SqliteProfiles {
     fn change(&self, id: &str, expected: i64, change: Change) -> Result<Profile, Error> {
         self.write(|tx| {
             let current = read(tx, id)?;
-            let facts = Dependencies {
-                active_binding: tx.query_row(
+            let active_binding = matches!(change, Change::Retire)
+                && tx.query_row(
                     "SELECT EXISTS (SELECT 1 FROM site_accounts WHERE profile_id = ?1 AND revoked = 0)",
                     [id], |row| row.get(0),
-                ).map_err(storage_error)?,
-                // P1 cannot submit site operations. Query their journal here in
-                // this transaction when the local worker is introduced.
+                ).map_err(storage_error)?;
+            let facts = Dependencies {
+                active_binding,
+                // When adding the local worker, check its operation journal here in this transaction.
                 pending_operation: false,
             };
+            let old_phase = current.phase;
+            let old_session = current.session_id.clone();
             let next = current.apply(expected, change, facts)?;
             let (mode, key) = proxy_columns(&next.proxy);
-            let phase = if next.phase == Phase::Retired { "retired" } else { "stopped" };
             let written = tx.execute(
                 "UPDATE browser_profiles SET display_name = ?1, proxy_mode = ?2, node_ref = ?3,
-                        phase = ?4, revision = revision + 1
-                 WHERE profile_id = ?5 AND revision = ?6 AND phase = 'stopped'",
-                params![next.display_name, mode, key, phase, id, expected],
+                        phase = ?4, session_id = ?5, revision = revision + 1
+                 WHERE profile_id = ?6 AND revision = ?7 AND phase = ?8 AND session_id IS ?9",
+                params![next.display_name, mode, key, phase_name(next.phase), next.session_id,
+                        id, expected, phase_name(old_phase), old_session],
             ).map_err(storage_error)?;
             if written == 0 {
-                read(tx, id)?.check_write(expected)?;
+                let latest = read(tx, id)?;
+                latest.check_revision(expected)?;
+                if latest.phase != old_phase || latest.session_id != old_session {
+                    return Err(ErrorKind::Precondition.into());
+                }
                 return Err(Error::with_source(ErrorKind::Internal, "profile update had no effect"));
             }
             Ok(next)
@@ -136,6 +143,17 @@ fn read(db: &Connection, id: &str) -> Result<Profile, Error> {
     .optional()
     .map_err(storage_error)?
     .ok_or(ErrorKind::NotFound.into())
+}
+
+fn phase_name(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Stopped => "stopped",
+        Phase::Starting => "starting",
+        Phase::Running => "running",
+        Phase::Stopping => "stopping",
+        Phase::Uncertain => "uncertain",
+        Phase::Retired => "retired",
+    }
 }
 
 fn proxy_columns(proxy: &Proxy) -> (&'static str, Option<&str>) {

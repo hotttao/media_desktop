@@ -82,6 +82,13 @@ impl Settings {
 pub enum Change {
     Replace(Settings),
     Retire,
+    Start(String),
+    Stop(String),
+    Report {
+        from: Phase,
+        session_id: String,
+        observed: Phase,
+    },
 }
 
 pub struct Dependencies {
@@ -102,10 +109,27 @@ impl Profile {
         })
     }
 
-    pub fn check_write(&self, expected: i64) -> Result<(), Error> {
+    pub fn check_revision(&self, expected: i64) -> Result<(), Error> {
+        if expected <= 0 {
+            return Err(ErrorKind::Invalid.into());
+        }
         if self.revision != expected {
             return Err(ErrorKind::Conflict.into());
         }
+        Ok(())
+    }
+
+    pub fn check_session(&self, expected: i64, session_id: &str) -> Result<(), Error> {
+        validate_id(session_id)?;
+        self.check_revision(expected)?;
+        if self.session_id.as_deref() != Some(session_id) {
+            return Err(ErrorKind::Precondition.into());
+        }
+        Ok(())
+    }
+
+    pub fn check_write(&self, expected: i64) -> Result<(), Error> {
+        self.check_revision(expected)?;
         if self.phase != Phase::Stopped || self.session_id.is_some() {
             return Err(ErrorKind::Precondition.into());
         }
@@ -118,9 +142,9 @@ impl Profile {
         change: Change,
         facts: Dependencies,
     ) -> Result<Self, Error> {
-        self.check_write(expected)?;
         match change {
             Change::Replace(settings) => {
+                self.check_write(expected)?;
                 if facts.pending_operation && self.proxy != settings.proxy {
                     return Err(ErrorKind::Precondition.into());
                 }
@@ -128,10 +152,53 @@ impl Profile {
                 self.proxy = settings.proxy;
             }
             Change::Retire => {
+                self.check_write(expected)?;
                 if facts.active_binding || facts.pending_operation {
                     return Err(ErrorKind::Precondition.into());
                 }
                 self.phase = Phase::Retired;
+            }
+            Change::Start(session_id) => {
+                validate_id(&session_id)?;
+                self.check_write(expected)?;
+                self.phase = Phase::Starting;
+                self.session_id = Some(session_id);
+            }
+            Change::Stop(session_id) => {
+                self.check_session(expected, &session_id)?;
+                if !matches!(
+                    self.phase,
+                    Phase::Starting | Phase::Running | Phase::Uncertain
+                ) {
+                    return Err(ErrorKind::Precondition.into());
+                }
+                self.phase = Phase::Stopping;
+            }
+            Change::Report {
+                from,
+                session_id,
+                observed,
+            } => {
+                self.check_session(expected, &session_id)?;
+                let allowed = matches!(
+                    (from, observed),
+                    (Phase::Starting, Phase::Running)
+                        | (
+                            Phase::Starting | Phase::Running | Phase::Stopping,
+                            Phase::Uncertain
+                        )
+                        | (
+                            Phase::Starting | Phase::Running | Phase::Stopping | Phase::Uncertain,
+                            Phase::Stopped
+                        )
+                );
+                if self.phase != from || !allowed {
+                    return Err(ErrorKind::Precondition.into());
+                }
+                if observed == Phase::Stopped {
+                    self.session_id = None;
+                }
+                self.phase = observed;
             }
         }
         self.revision = self

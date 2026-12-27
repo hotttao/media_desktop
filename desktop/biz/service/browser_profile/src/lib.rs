@@ -45,6 +45,40 @@ impl ProfileService {
         validate_target(id, expected)?;
         self.repo.change(id, expected, Change::Retire)
     }
+    pub fn begin_start(&self, id: &str, expected: i64, session_id: &str) -> Result<Profile, Error> {
+        validate_target(id, expected)?;
+        validate_id(session_id)?;
+        let current = self.get(id)?;
+        current.check_write(expected)?;
+        // Changing the proxy also changes the revision checked inside the write transaction.
+        if let Proxy::Clash(node) = current.proxy
+            && !self.nodes.contains(&node)
+        {
+            return Err(ErrorKind::Precondition.into());
+        }
+        self.repo
+            .change(id, expected, Change::Start(session_id.into()))
+    }
+
+    pub fn begin_stop(&self, id: &str, expected: i64, session_id: &str) -> Result<Profile, Error> {
+        validate_target(id, expected)?;
+        validate_id(session_id)?;
+        self.repo
+            .change(id, expected, Change::Stop(session_id.into()))
+    }
+
+    pub fn report(&self, profile: &Profile, observed: Phase) -> Result<Profile, Error> {
+        let session_id = profile.session_id.clone().ok_or(ErrorKind::Precondition)?;
+        self.repo.change(
+            &profile.profile_id,
+            profile.revision,
+            Change::Report {
+                from: profile.phase,
+                session_id,
+                observed,
+            },
+        )
+    }
 }
 
 fn validate_target(id: &str, expected: i64) -> Result<(), Error> {
