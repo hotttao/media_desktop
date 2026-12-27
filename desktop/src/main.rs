@@ -1,4 +1,5 @@
 mod browsers;
+mod catalog;
 mod config;
 mod management;
 
@@ -14,7 +15,8 @@ fn main() -> AppResult {
     let smoke = match args.as_slice() {
         [] => false,
         [arg] if arg == "--smoke" => true,
-        _ => return Err("usage: media-desktop [--smoke]".into()),
+        [arg] if arg == "--worker-once" => return catalog::run(),
+        _ => return Err("usage: media-desktop [--smoke | --worker-once]".into()),
     };
     let runtime = Builder::new_multi_thread()
         .worker_threads(2)

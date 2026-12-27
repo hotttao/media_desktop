@@ -10,4 +10,4 @@
 
 [开发计划与验收点](../plan/0001_desktop/0001_browser_worker.md)
 
-三份规格只约束 `desktop`。配置管理与健康检查已可运行，详见[P1 验收记录](../review/desktop/browser-profile/README.md)。启停、站点操作与工作流接单尚未接入。
+三份规格只约束 `desktop`。已验收[配置管理](../review/desktop/browser-profile/README.md)、[浏览器启停及模拟站点身份](../review/desktop/browser-session/README.md)、[本机 Catalog 图片复制](../review/desktop/catalog.md)和[站点调用恢复替身](../review/desktop/recovery.md)。正式站点自动提交仍关闭。

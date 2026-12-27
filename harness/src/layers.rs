@@ -58,13 +58,27 @@ impl Layer {
     }
 
     pub fn allows_external(self, name: &str, kind: Option<&str>) -> bool {
+        if self == Workflow
+            && kind == Some("dev")
+            && matches!(name, "serde" | "serde_json" | "tempfile")
+        {
+            return true;
+        }
         if kind == Some("dev") && name == "tempfile" {
             return matches!(self, Entry | Dal);
         }
         match self {
             Entry => matches!(
                 name,
-                "tokio" | "getrandom" | "serde" | "serde_json" | "ring"
+                "tokio"
+                    | "getrandom"
+                    | "serde"
+                    | "serde_json"
+                    | "ring"
+                    | "base64"
+                    | "chrono"
+                    | "uuid"
+                    | "image"
             ),
             Ui => name == "iced",
             Client | Workflow if name == "uuid" => true,
@@ -101,6 +115,10 @@ mod tests {
         assert!(!Service.allows_external("uuid", None));
         assert!(Entry.allows_external("ring", None));
         assert!(!Domain.allows_external("ring", None));
+        for name in ["base64", "chrono", "uuid", "image"] {
+            assert!(Entry.allows_external(name, None));
+            assert!(!Ui.allows_external(name, None));
+        }
         assert!(!Domain.allows(Shared) && !Ui.allows(Service));
     }
 
@@ -119,6 +137,10 @@ mod tests {
         assert!(!Dal.allows_external("tempfile", None));
         assert!(!Domain.allows_external("tempfile", Some("dev")));
         assert!(!Entry.allows_external("tempfile", Some("build")));
+        for name in ["serde", "serde_json", "tempfile"] {
+            assert!(Workflow.allows_external(name, Some("dev")));
+            assert!(!Workflow.allows_external(name, None));
+        }
     }
 
     #[test]

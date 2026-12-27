@@ -55,6 +55,12 @@ listeners:
 
 若浏览器状态待确认，请先手动关闭对应 Chrome，稍后刷新。不要删除资料、锁文件或重建配置来替代恢复。工作台验证启动时刻的映射。外部修改代理、监听或配置前先关闭对应 Chrome，修改后重开。
 
+## 本地 Worker 验证
+
+工作台启动时不主动领取任务。按照 [Catalog 接入和实测记录](docs/review/desktop/catalog.md) 准备本机测试服务、独立队列、测试凭据和私有状态目录后运行 `make worker-once`。每次只处理一项 `builtin.copy` 图片复制。没有任务时直接退出。断线时保留原请求键和状态，用相同配置再次运行。入口只接受回环 HTTP，依赖 `/usr/bin/curl`。
+
+该命令与浏览器账号分离。站点操作的就绪判定和中断恢复由[本机替身验收](docs/review/desktop/recovery.md)。生产 WorkerService、自动领取网站生成任务和视频交付未开放。
+
 ## 从一次调用读代码
 
 1. [进程入口](desktop/src/main.rs)把只读健康检查与[管理服务](desktop/src/management.rs)放在不同的回环端口。每次启动生成新的随机凭证，仅在进程内传给管理客户端。
