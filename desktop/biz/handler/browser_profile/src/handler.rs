@@ -255,6 +255,7 @@ fn encode_profile(profile: Profile, lifecycle: Option<&Lifecycle>) -> wire::Brow
         Some(ProxyFailure::Timeout) => wire::ProxyFailure::PROXY_FAILURE_TIMEOUT,
         Some(ProxyFailure::Mismatch) => wire::ProxyFailure::PROXY_FAILURE_MISMATCH,
         Some(ProxyFailure::Controller) => wire::ProxyFailure::PROXY_FAILURE_CONTROLLER,
+        Some(ProxyFailure::TunnelClosed) => wire::ProxyFailure::PROXY_FAILURE_TUNNEL_CLOSED,
     };
     let engine = match lifecycle
         .map(|owner| owner.engine(&profile))

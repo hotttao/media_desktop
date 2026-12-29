@@ -99,6 +99,7 @@ enum ProxyFailure {
   PROXY_FAILURE_TIMEOUT = 2;
   PROXY_FAILURE_MISMATCH = 3;
   PROXY_FAILURE_CONTROLLER = 4;
+  PROXY_FAILURE_TUNNEL_CLOSED = 5;
 }
 
 message BrowserProfile {

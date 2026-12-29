@@ -310,3 +310,82 @@ async fn refresh_changes_future_choices_without_rewriting_profiles() -> Result<(
     assert_eq!(repaired.revision, rev + 1);
     server.shutdown().await
 }
+
+#[tokio::test]
+async fn tunnel_failure_is_scoped_to_the_stopped_revision() -> Result<(), TestError> {
+    use account_verification::{Observation, SiteObserver, Verification};
+    use browser_lifecycle::{BrowserDriver, Lifecycle, ProxyFailure, RunState};
+    use profile_service::Profile;
+    use std::time::Duration;
+
+    struct Disconnected;
+    impl BrowserDriver for Disconnected {
+        fn reserve(&self, _: &Profile) -> Result<(), Error> {
+            Ok(())
+        }
+        fn release(&self, _: &Profile) {}
+        fn owns(&self, _: &Profile) -> bool {
+            true
+        }
+        fn launch(&self, _: &Profile, _: &str) -> RunState {
+            RunState::ProxyFailed(ProxyFailure::TunnelClosed)
+        }
+        fn open_site(&self, _: &Profile, _: &str) -> RunState {
+            panic!("no browser")
+        }
+        fn stop(&self, _: &Profile) -> RunState {
+            RunState::Stopped
+        }
+        fn probe(&self, _: &Profile) -> RunState {
+            RunState::Stopped
+        }
+    }
+    impl SiteObserver for Disconnected {
+        fn observe(&self, _: &str, _: &str, _: &str) -> Observation {
+            panic!("no browser")
+        }
+    }
+
+    let tmp = tempfile::tempdir()?;
+    let profiles = service(tmp.path())?;
+    let driver = Arc::new(Disconnected);
+    let lifecycle = Arc::new(Lifecycle::new(profiles.clone(), driver.clone()));
+    let accounts = account_repo::SqliteAccounts::open(&tmp.path().join("desktop.sqlite3"))?;
+    let token = format!("{}{}", new_id(), new_id());
+    let server = ManagementServer::start_full(
+        profiles,
+        token.clone(),
+        lifecycle.clone(),
+        Arc::new(Verification::new(Arc::new(accounts), driver)),
+    )
+    .await?;
+    let client = Client::new(server.port(), token);
+    let id = new_id();
+    let node = Proxy::Clash("test-node".into());
+    client.create(&id, "A", node.clone()).await?;
+    client.open(&id, 1, "", "doubao").await?;
+    let stopped = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let p = client.get(&id).await?;
+            if p.phase == Phase::Stopped {
+                return Ok::<_, ClientError>(p);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await??;
+    assert_eq!(
+        stopped.proxy_failure,
+        Some(profile_client::ProxyFailure::TunnelClosed)
+    );
+    assert_eq!(stopped.proxy, node);
+    assert!(
+        client
+            .update(&id, stopped.revision, "B", node)
+            .await?
+            .proxy_failure
+            .is_none()
+    );
+    lifecycle.shutdown();
+    server.shutdown().await
+}

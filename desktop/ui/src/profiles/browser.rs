@@ -55,6 +55,9 @@ impl Profiles {
         {
             return Some(match reason {
                 ProxyFailure::Timeout => "等待代理连接超时。请检查节点连通性，或选择其他节点再试。",
+                ProxyFailure::TunnelClosed => {
+                    "本机代理已响应，但隧道在出口核对完成前断开。请重试，或在「网络代理」更换节点。"
+                }
                 ProxyFailure::Unavailable => {
                     "代理节点或本机 Mihomo 不可用。请刷新节点并检查 Clash 设置。"
                 }

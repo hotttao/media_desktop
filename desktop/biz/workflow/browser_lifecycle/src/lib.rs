@@ -32,6 +32,7 @@ pub enum ProxyFailure {
     Timeout,
     Mismatch,
     Controller,
+    TunnelClosed,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

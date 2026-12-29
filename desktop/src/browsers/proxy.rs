@@ -161,7 +161,7 @@ fn verify_tunnel(
             // Only redial the same isolated endpoint after an early disconnect.
             // Never retry an observed mismatch or controller failure.
             Tunnel::Closed if allow_redial => allow_redial = false,
-            Tunnel::Closed => return Err(ProxyFailure::Unavailable),
+            Tunnel::Closed => return Err(ProxyFailure::TunnelClosed),
         }
     }
 }
@@ -188,10 +188,10 @@ fn await_chain(
         // A failed dial may close the tunnel after acknowledging CONNECT.
         match probe.peek(&mut [0; 1]) {
             Ok(0) if !ready => return Ok(Tunnel::Closed),
-            Ok(0) => return Err(ProxyFailure::Unavailable),
+            Ok(0) => return Err(ProxyFailure::TunnelClosed),
             Err(e) if e.kind() != io::ErrorKind::WouldBlock => {
                 if ready {
-                    return Err(ProxyFailure::Unavailable);
+                    return Err(ProxyFailure::TunnelClosed);
                 }
                 return Ok(Tunnel::Closed);
             }
@@ -428,7 +428,7 @@ mod tests {
             ports.insert(addr.port());
             Ok(false)
         });
-        assert_eq!(result, Err(ProxyFailure::Unavailable));
+        assert_eq!(result, Err(ProxyFailure::TunnelClosed));
         assert_eq!(ports.len(), 2);
         let socket = responder.join().map_err(|_| "listener failed")??;
         socket.set_nonblocking(true)?;

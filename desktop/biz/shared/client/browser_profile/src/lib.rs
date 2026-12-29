@@ -56,6 +56,7 @@ pub enum ProxyFailure {
     Timeout,
     Mismatch,
     Controller,
+    TunnelClosed,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -458,6 +459,7 @@ fn decode_profile(value: wire::BrowserProfile) -> Result<Profile, ClientError> {
         wire::ProxyFailure::PROXY_FAILURE_TIMEOUT => Some(ProxyFailure::Timeout),
         wire::ProxyFailure::PROXY_FAILURE_MISMATCH => Some(ProxyFailure::Mismatch),
         wire::ProxyFailure::PROXY_FAILURE_CONTROLLER => Some(ProxyFailure::Controller),
+        wire::ProxyFailure::PROXY_FAILURE_TUNNEL_CLOSED => Some(ProxyFailure::TunnelClosed),
         _ => return Err(ClientError::Internal),
     };
     if proxy_failure.is_some() && (phase != Phase::Stopped || proxy == Proxy::Direct) {

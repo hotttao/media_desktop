@@ -724,6 +724,7 @@ fn failed_proxy_diagnostics_are_specific_and_hidden_on_retry() {
     for (failure, label) in [
         (ProxyFailure::Timeout, "超时"),
         (ProxyFailure::Unavailable, "不可用"),
+        (ProxyFailure::TunnelClosed, "隧道"),
         (ProxyFailure::Mismatch, "不一致"),
         (ProxyFailure::Controller, "控制器"),
     ] {
