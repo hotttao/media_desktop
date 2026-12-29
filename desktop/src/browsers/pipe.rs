@@ -110,6 +110,38 @@ fn windows_paths_are_data_and_never_injected_into_script() -> io::Result<()> {
     Ok(())
 }
 
+// Chromium applies the last matching rule. Keep implicit loopback bypass
+// disabled, except for the pinned gateway of a registered local extension.
+fn proxy_bypass(origin: Option<&str>, registered: bool) -> String {
+    let mut rules = String::from("--proxy-bypass-list=<-loopback>");
+    if registered && origin == Some(crate::infra::LOCAL_GATEWAY) {
+        rules.push(';');
+        rules.push_str(crate::infra::LOCAL_GATEWAY);
+    }
+    rules
+}
+
+#[test]
+fn only_registered_local_bridge_bypasses_the_proxy() {
+    let local = Some(crate::infra::LOCAL_GATEWAY);
+    assert_eq!(
+        proxy_bypass(local, true),
+        "--proxy-bypass-list=<-loopback>;http://127.0.0.1:18000"
+    );
+    for (origin, registered) in [
+        (local, false),
+        (None, true),
+        (Some("https://infra.example"), true),
+        (Some("http://localhost:18000"), true),
+        (Some("http://127.0.0.1:18084"), true),
+    ] {
+        assert_eq!(
+            proxy_bypass(origin, registered),
+            "--proxy-bypass-list=<-loopback>"
+        );
+    }
+}
+
 impl Chrome {
     pub fn launch(
         dir: &Path,
@@ -179,8 +211,11 @@ impl Chrome {
             Some(address) => {
                 launch
                     .arg(format!("--proxy-server=http://{address}"))
+                    .arg(proxy_bypass(
+                        infra.map(|platform| platform.origin.as_str()),
+                        bundle.as_ref().is_some_and(Bundle::registered_bridge),
+                    ))
                     .args([
-                        "--proxy-bypass-list=<-loopback>",
                         "--disable-quic",
                         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                     ]);

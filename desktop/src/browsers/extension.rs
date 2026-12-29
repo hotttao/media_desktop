@@ -122,6 +122,10 @@ impl Bundle {
         }
     }
 
+    pub fn registered_bridge(&self) -> bool {
+        self.bridge.as_ref().is_some_and(|pkg| pkg.launch.is_some())
+    }
+
     pub fn flag(&self) -> Option<String> {
         let paths = self
             .panel
