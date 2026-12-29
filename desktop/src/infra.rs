@@ -1,4 +1,4 @@
-//! OAuth, HTTPS transport and installation-local settings.
+//! OAuth, origin-pinned transport and installation-local settings.
 mod oauth;
 
 use browser_lifecycle::infra::{Controller, Failure, Identity, Session};
@@ -13,6 +13,10 @@ use std::{
     thread::JoinHandle,
 };
 use uuid::Uuid;
+
+/// The existing development gateway on this machine. Compare before URL
+/// parsing so aliases, normalized port numbers and trailing slashes never match.
+pub(crate) const LOCAL_GATEWAY: &str = "http://127.0.0.1:18000";
 
 pub struct Platform {
     pub controller: Controller,
@@ -81,7 +85,10 @@ impl Runtime {
     }
 }
 
-fn valid_origin(s: &str) -> bool {
+pub(crate) fn valid_origin(s: &str) -> bool {
+    if s == LOCAL_GATEWAY {
+        return true;
+    }
     let Ok(url) = url::Url::parse(s) else {
         return false;
     };
@@ -154,12 +161,15 @@ impl Api {
         #[cfg(not(windows))]
         let program = "/usr/bin/curl";
         let mut cmd = Command::new(program);
-        cmd.env_clear();
-        if let Some(ca) = env::var_os("CURL_CA_BUNDLE") {
-            cmd.arg("--disable").arg("--cacert").arg(ca);
+        cmd.env_clear().arg("--disable");
+        let protocol = if self.origin == LOCAL_GATEWAY {
+            "=http"
         } else {
-            cmd.arg("--disable");
-        }
+            if let Some(ca) = env::var_os("CURL_CA_BUNDLE") {
+                cmd.arg("--cacert").arg(ca);
+            }
+            "=https"
+        };
         let mut input = String::new();
         if let Some(t) = token {
             if !t
@@ -177,7 +187,8 @@ impl Api {
                 "--noproxy",
                 "*",
                 "--proto",
-                "=https",
+                protocol,
+                "--no-location",
                 "--max-redirs",
                 "0",
                 "--connect-timeout",
@@ -292,10 +303,19 @@ mod tests {
 
     #[test]
     fn origin_and_installation_are_pinned_to_one_private_root() -> io::Result<()> {
+        assert!(valid_origin(LOCAL_GATEWAY));
         assert!(valid_origin("https://127.0.0.1:8443"));
         assert!(valid_origin("https://infra.example"));
         for url in [
             "http://infra.example",
+            "http://localhost:18000",
+            "http://127.0.0.1:18001",
+            "http://127.0.0.1:018000",
+            "http://127.1:18000",
+            "http://127.0.0.1:18000/",
+            "http://127.0.0.1:18000@infra.example",
+            "http://127.0.0.1:18000#test",
+            "http://127.0.0.1:18000?x",
             "https://user@infra.example",
             "https://infra.example/",
             "https://infra.example:443",

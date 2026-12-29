@@ -33,9 +33,11 @@
 
 ## 在桌面登录 Infra
 
-这是[可选的个人连接验证](docs/spec/0001_desktop/0008_infra.md)。默认使用本机模式。平台模式需要可用的系统浏览器、系统 curl、支持解压扩展的 Chromium 和已启用桌面授权的 HTTPS 服务。
+这是[可选的个人连接验证](docs/spec/0001_desktop/0008_infra.md)。默认使用本机模式。平台模式需要可用的系统浏览器、系统 curl、支持解压扩展的 Chromium 和已启用桌面授权的 Infra 服务。
 
-1. 关闭桌面工作台。设置 `DESKTOP_INFRA_ORIGIN` 为审核过的完整 HTTPS 来源，例如 `https://infra.example`，不要加末尾斜杠。设置 `MEDIA_DESKTOP_COOKIEBRIDGE_DIR` 为对应来源的 [CookieBridge 桌面构建](../../gitee/media_crawler/MediaCrawlerPro-CookieBridge/desktop/README.md)绝对路径，`MEDIA_DESKTOP_COOKIEBRIDGE_SHA256` 使用该可信构建发布的摘要。可用 `MEDIA_DESKTOP_CHROMIUM` 指定浏览器。首次验证请用独立的 `MEDIA_DESKTOP_DATA_DIR`。
+本机开发网关可用 `DESKTOP_INFRA_ORIGIN=http://127.0.0.1:18000`，CookieBridge 必须按同一地址构建并更新摘要。这是唯一允许的 HTTP 地址，不能改用 localhost、其他端口或尾斜杠。请先确认端口由可信本机服务占用，其他环境使用 HTTPS。
+
+1. 关闭桌面工作台。设置 `DESKTOP_INFRA_ORIGIN` 为审核过的完整来源，例如 `https://infra.example`，不要加末尾斜杠。设置 `MEDIA_DESKTOP_COOKIEBRIDGE_DIR` 为对应来源的 [CookieBridge 桌面构建](../../gitee/media_crawler/MediaCrawlerPro-CookieBridge/desktop/README.md)绝对路径，`MEDIA_DESKTOP_COOKIEBRIDGE_SHA256` 使用该可信构建发布的摘要。可用 `MEDIA_DESKTOP_CHROMIUM` 指定浏览器。首次验证请用独立的 `MEDIA_DESKTOP_DATA_DIR`。
 2. 运行 `make run`，检查右上角平台地址，点「登录 Infra」。在系统浏览器中登录并同意授权，3 分钟内返回桌面。桌面只保留本次会话，退出应用或令牌到期须重新登录。
 3. 新建直连浏览器 A，单独打开 CookieBridge 开关并保存。点「查看扩展」，在 Chromium 拼图菜单中打开 CookieBridge。核对两边配对码、浏览器名和 Infra 用户后，回桌面点「确认配对」。只检查个人连接，不授予采集权限。
 4. 关闭 A，再点「查看扩展」，同一用户及密钥应自动重连。点「解除绑定」停止后续自动连接。点「退出 Infra」撤销桌面和扩展会话，离线时在进程内重试。网站登录仍会保留，请关闭所有网站窗口，换号时新建配置。

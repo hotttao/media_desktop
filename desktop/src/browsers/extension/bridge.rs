@@ -1,6 +1,7 @@
 //! Load a trusted, independently supplied CookieBridge build. No desktop
 //! API for third-party code, no local HTTP endpoint and no account access.
 use super::*;
+use crate::infra::{LOCAL_GATEWAY, valid_origin};
 use std::io::Read;
 
 const FALLBACK_KEY: &str = include_str!("bridge.pub");
@@ -21,7 +22,7 @@ fn list<'a>(m: &'a Value, key: &str) -> io::Result<&'a [Value]> {
     }
 }
 
-fn validate(m: &Value) -> io::Result<()> {
+fn validate(m: &Value, platform: Option<&str>) -> io::Result<()> {
     if m["manifest_version"] != 3
         || !m["name"]
             .as_str()
@@ -51,10 +52,16 @@ fn validate(m: &Value) -> io::Result<()> {
             return Err(invalid());
         }
     }
-    // Permit an explicit HTTPS platform origin, never a broad match, a legacy
-    // local receiver or site-wide permission. No permission for session data.
+    // The exception only applies to a registered package. Its content policy
+    // and digest are checked again in the private snapshot before use.
     for key in ["host_permissions", "optional_host_permissions"] {
         for host in list(m, key)? {
+            if platform == Some(LOCAL_GATEWAY)
+                && key == "host_permissions"
+                && host == "http://127.0.0.1/*"
+            {
+                continue;
+            }
             let origin = host
                 .as_str()
                 .and_then(|s| s.strip_prefix("https://"))
@@ -151,13 +158,46 @@ fn checksum(dir: &Path) -> io::Result<String> {
         .collect())
 }
 
+// Chrome host match patterns omit ports. Require exactly one connect-src
+// directive limiting worker requests to this gateway or its bridge subtree.
+fn local_csp(manifest: &Value) -> bool {
+    let Some(csp) = manifest["content_security_policy"]["extension_pages"].as_str() else {
+        return false;
+    };
+    let mut rules = csp
+        .split(';')
+        .map(str::split_ascii_whitespace)
+        .filter_map(|mut parts| {
+            parts
+                .next()?
+                .eq_ignore_ascii_case("connect-src")
+                .then_some(parts)
+        });
+    let Some(mut sources) = rules.next() else {
+        return false;
+    };
+    rules.next().is_none()
+        && sources.next() == Some("'self'")
+        && sources.next().is_some_and(|s| {
+            s == LOCAL_GATEWAY || s.strip_suffix("/api/bridge/") == Some(LOCAL_GATEWAY)
+        })
+        && sources.next().is_none()
+}
+
 fn pin(dir: &Path, manifest: &Value, origin: &str, expected: &str) -> io::Result<()> {
-    if expected.len() != 64 || checksum(dir)? != expected {
+    if !valid_origin(origin) || expected.len() != 64 || checksum(dir)? != expected {
         return Err(invalid());
     }
     let config: Value = serde_json::from_slice(&fs::read(dir.join("bridge-config.json"))?)?;
     let host = url::Url::parse(origin).map_err(|_| invalid())?;
-    let pattern = format!("https://{}/*", host.host_str().ok_or_else(invalid)?);
+    let pattern = format!(
+        "{}://{}/*",
+        host.scheme(),
+        host.host_str().ok_or_else(invalid)?
+    );
+    if origin == LOCAL_GATEWAY && !local_csp(manifest) {
+        return Err(invalid());
+    }
     if config != json!({"origin":origin})
         || manifest["host_permissions"] != json!([pattern])
         || !list(manifest, "optional_host_permissions")?.is_empty()
@@ -180,7 +220,10 @@ pub(super) fn prepare(
         return Err(invalid());
     }
     let reviewed: Value = serde_json::from_slice(&fs::read(incoming)?)?;
-    validate(&reviewed)?;
+    validate(
+        &reviewed,
+        registration.map(|(infra, _)| infra.origin.as_str()),
+    )?;
     let dir = LaunchDir::new(parent)?;
     if dir
         .path()
@@ -327,5 +370,46 @@ fn digest_covers_nested_files_and_checks_exact_origin() -> crate::AppResult {
     fs::write(dir.join("bridge-launch.json"), "{}")?;
     let parent = tempfile::tempdir()?;
     assert!(prepare(parent.path(), Some(dir), None).is_err());
+    Ok(())
+}
+
+#[test]
+fn local_http_requires_exact_desktop_origin_permissions_and_csp() -> crate::AppResult {
+    let source = fixture()?;
+    let dir = source.path();
+    let mut manifest: Value = serde_json::from_slice(&fs::read(dir.join("manifest.json"))?)?;
+    manifest["host_permissions"] = json!(["http://127.0.0.1/*"]);
+    let config = dir.join("bridge-config.json");
+    fs::write(&config, json!({"origin":LOCAL_GATEWAY}).to_string())?;
+    let expected = checksum(dir)?;
+    assert!(validate(&manifest, None).is_err());
+    assert!(validate(&manifest, Some("http://127.0.0.1:18001")).is_err());
+    assert!(validate(&manifest, Some("https://127.0.0.1:18000")).is_err());
+    validate(&manifest, Some(LOCAL_GATEWAY))?;
+    assert!(pin(dir, &manifest, LOCAL_GATEWAY, &expected).is_err());
+    for origin in [LOCAL_GATEWAY, "http://127.0.0.1:18000/api/bridge/"] {
+        manifest["content_security_policy"] =
+            json!({"extension_pages":format!("default-src 'none'; connect-src 'self' {origin}")});
+        pin(dir, &manifest, LOCAL_GATEWAY, &expected)?;
+    }
+    for csp in [
+        "connect-src 'self' http://127.0.0.1:18001",
+        "connect-src 'self' http://127.0.0.1:18000 https://example.org",
+        "connect-src 'self' http://127.0.0.1:*",
+        "connect-src *; connect-src 'self' http://127.0.0.1:18000",
+    ] {
+        let mut bad = manifest.clone();
+        bad["content_security_policy"] = json!({"extension_pages":csp});
+        assert!(pin(dir, &bad, LOCAL_GATEWAY, &expected).is_err());
+    }
+    let mut bad = manifest.clone();
+    bad["optional_host_permissions"] = json!(["http://127.0.0.1/*"]);
+    assert!(validate(&bad, Some(LOCAL_GATEWAY)).is_err());
+    assert!(pin(dir, &bad, LOCAL_GATEWAY, &expected).is_err());
+    fs::write(
+        &config,
+        json!({"origin":"http://127.0.0.1:18001"}).to_string(),
+    )?;
+    assert!(pin(dir, &manifest, LOCAL_GATEWAY, &checksum(dir)?).is_err());
     Ok(())
 }

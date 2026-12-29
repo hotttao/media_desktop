@@ -196,3 +196,13 @@ fn callback_requires_exact_host_path_state_and_issuer() {
         assert_eq!(check(&valid.replace(k, v)), None);
     }
 }
+
+#[test]
+fn gateway_callback_requires_the_exact_loopback_issuer() {
+    let request = "GET /oauth/callback?code=one&state=ok&iss=http%3A%2F%2F127.0.0.1%3A18000 HTTP/1.1\r\nHost: 127.0.0.1:42345\r\n\r\n";
+    let check = |s: &str| callback(s, "127.0.0.1:42345", "ok", super::LOCAL_GATEWAY);
+    assert_eq!(check(request).as_deref(), Some("one"));
+    for other in ["18001", "18000%2F", "18000%40example.org"] {
+        assert!(check(&request.replace("18000", other)).is_none());
+    }
+}
