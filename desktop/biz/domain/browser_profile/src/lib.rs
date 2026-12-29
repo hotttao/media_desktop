@@ -1,6 +1,8 @@
 //! A profile owns its identity permanently, including after retirement.
 
 mod error;
+mod shortcuts;
+pub use shortcuts::Shortcuts;
 
 pub use error::{Error, ErrorKind};
 
@@ -38,6 +40,7 @@ pub struct Profile {
     pub display_name: String,
     pub proxy: Proxy,
     pub extensions: Extensions,
+    pub shortcuts: Shortcuts,
     pub revision: i64,
     pub phase: Phase,
     pub session_id: Option<String>,
@@ -71,6 +74,7 @@ pub struct Settings {
     display_name: String,
     proxy: Proxy,
     extensions: Option<Extensions>,
+    shortcuts: Option<Shortcuts>,
 }
 
 impl Settings {
@@ -89,7 +93,13 @@ impl Settings {
             display_name: name.to_owned(),
             proxy,
             extensions: None,
+            shortcuts: None,
         })
+    }
+
+    pub fn with_shortcuts(mut self, shortcuts: Shortcuts) -> Self {
+        self.shortcuts = Some(shortcuts);
+        self
     }
 
     pub fn with_extensions(mut self, extensions: Extensions) -> Self {
@@ -124,6 +134,7 @@ impl Profile {
             display_name: settings.display_name,
             proxy: settings.proxy,
             extensions: settings.extensions.unwrap_or_default(),
+            shortcuts: settings.shortcuts.unwrap_or_default(),
             revision: 1,
             phase: Phase::Stopped,
             session_id: None,
@@ -172,6 +183,9 @@ impl Profile {
                 self.display_name = settings.display_name;
                 self.proxy = settings.proxy;
                 // Resolve omitted settings against the row read in the write transaction.
+                if let Some(shortcuts) = settings.shortcuts {
+                    self.shortcuts = shortcuts;
+                }
                 if let Some(extensions) = settings.extensions {
                     self.extensions = extensions;
                 }

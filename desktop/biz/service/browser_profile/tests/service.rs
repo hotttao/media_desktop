@@ -43,6 +43,7 @@ fn service(nodes: Vec<String>) -> ProfileService {
             display_name: "A".to_owned(),
             proxy: Proxy::Clash("old".to_owned()),
             extensions: Default::default(),
+            shortcuts: Default::default(),
             revision: 3,
             phase: Phase::Stopped,
             session_id: None,

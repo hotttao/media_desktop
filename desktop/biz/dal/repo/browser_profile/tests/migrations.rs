@@ -14,7 +14,7 @@ fn version(db: &Connection) -> rusqlite::Result<i64> {
 
 #[test]
 fn unversioned_tables_and_unknown_versions_are_preserved() -> TestResult {
-    for unsupported in [0, 4] {
+    for unsupported in [0, 5] {
         let root = tempdir()?;
         let path = root.path().join("desktop.sqlite3");
         let db = Connection::open(&path)?;
@@ -59,7 +59,7 @@ fn failed_second_script_rolls_back_then_resumes_from_committed_first_script() ->
         let repo = SqliteProfiles::open(&path)?;
         assert_eq!(repo.get(ID)?.display_name, "keep");
         let db = Connection::open(&path)?;
-        assert_eq!(version(&db)?, 3);
+        assert_eq!(version(&db)?, 4);
         assert!(db.table_exists(None, "site_accounts")?);
     }
     Ok(())
@@ -102,8 +102,9 @@ fn v2_upgrade_is_atomic_and_preserves_running_profiles_and_bindings() -> TestRes
     for _ in 0..2 {
         let repo = SqliteProfiles::open(&path)?;
         let profile = repo.get(ID)?;
-        assert_eq!(version(&db)?, 3);
+        assert_eq!(version(&db)?, 4);
         assert_eq!(profile.extensions, Extensions::default());
+        assert_eq!(profile.shortcuts, profile_domain::Shortcuts::default());
         assert_eq!((profile.revision, profile.phase), (3, Phase::Running));
         assert_eq!(profile.session_id.as_deref(), Some(ID));
         let bound: String = db.query_row(
@@ -136,6 +137,51 @@ fn concurrent_first_open_installs_once() -> TestResult {
             .list()?
             .is_empty()
     );
-    assert_eq!(version(&Connection::open(&path)?)?, 3);
+    assert_eq!(version(&Connection::open(&path)?)?, 4);
+    Ok(())
+}
+
+#[test]
+fn v3_upgrade_keeps_extension_settings_and_protects_shortcuts() -> TestResult {
+    let root = tempdir()?;
+    let path = root.path().join("desktop.sqlite3");
+    let db = Connection::open(&path)?;
+    db.execute_batch(PROFILES)?;
+    db.execute_batch(ACCOUNTS)?;
+    db.execute_batch(include_str!(
+        "../../../../../migrations/0003_profile_extensions.sql"
+    ))?;
+    db.execute(
+        "INSERT INTO browser_profiles (profile_id,display_name,proxy_mode,revision,phase,cookie_bridge)
+         VALUES (?1,'v3','direct',1,'stopped',1)", [ID],
+    )?;
+    let repo = SqliteProfiles::open(&path)?;
+    let profile = repo.get(ID)?;
+    assert_eq!(version(&db)?, 4);
+    assert!(profile.extensions.cookie_bridge);
+    assert_eq!(
+        profile.shortcuts.keys().collect::<Vec<_>>(),
+        ["doubao", "muse", "douyin", "xiaohongshu"]
+    );
+    assert!(
+        db.execute(
+            "UPDATE browser_profiles SET revision=2,site_shortcuts=512",
+            []
+        )
+        .is_err()
+    );
+    db.execute(
+        "UPDATE browser_profiles SET revision=2,phase='starting',session_id=?1",
+        [ID],
+    )?;
+    db.execute("UPDATE browser_profiles SET revision=3,phase='running'", [])?;
+    assert!(
+        db.execute(
+            "UPDATE browser_profiles SET revision=4,site_shortcuts=0",
+            []
+        )
+        .is_err()
+    );
+    assert_eq!(repo.get(ID)?.revision, 3);
     Ok(())
 }

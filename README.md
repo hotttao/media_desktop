@@ -4,6 +4,14 @@
 
 [领域地图](docs/ddd/CONTEXT-MAP.md) · [对象与职责](docs/ddd/desktop/BOUNDARY.md) · [业务术语](docs/ddd/desktop/CONTEXT.md) · [实现规格](docs/spec/README.md) · [开发计划](docs/plan/README.md)
 
+## 配置每个浏览器的首页网站
+
+1. 在左侧选中一个浏览器，运行中先保存网页并点「关闭浏览器」。在「快捷访问」右侧点「管理网站」。新建或编辑浏览器时也能切换到「关联网站」。
+2. 勾选想显示的网站，点「保存修改」。可以全部取消。再次点「管理网站」就能恢复入口。选择按浏览器独立保存，不清除网站登录或账号绑定。
+3. 默认保留豆包和 Muse。启用 CookieBridge 扩展后还可选抖音、小红书、快手、哔哩哔哩、微博、百度贴吧和知乎，其中抖音和小红书默认勾选。关闭扩展会隐藏这组入口，再次启用时沿用上次勾选。
+
+首页选择只控制工作台的「快捷访问」。站点账号页、扩展弹窗和网站授权仍独立管理。新版首次启动会将本机配置库升级到版本 4，请先退出旧版。
+
 ## 登录豆包
 
 1. 运行 `make run`，从左侧选择已有浏览器。首次打开时点「新建浏览器」，输入如「工作账号」的名称，选择直连或已配置的 Clash 节点，点「创建浏览器」。
@@ -27,7 +35,7 @@
 
 **原有系统 Chrome 资料保留。** 原来用 Google Chrome 登录的配置继续使用原来的资料，无法自动加载时可继续普通浏览。需要扩展时，新建一份 Chromium 配置并自行登录。不要让两个内核共用同一资料目录。历史上显式指定的 `MEDIA_DESKTOP_CHROME` 仍表示系统 Chrome，若要在新配置中优先选择 Chromium，请同时指定 `MEDIA_DESKTOP_CHROMIUM`。
 
-**CookieBridge 是独立的外部插件。** 给需要的浏览器单独打开它。工作台提供抖音、小红书登录入口，授权流程和后续直连 `media_infra` 由原插件负责。[原工程的独立桌面构建](../../gitee/media_crawler/MediaCrawlerPro-CookieBridge/desktop/README.md)提供站点登录入口和可选的 Infra 个人连接。不随桌面仓库分发。把该构建放在可执行文件旁的 `cookiebridge/`，也可将 `MEDIA_DESKTOP_COOKIEBRIDGE_DIR` 设为含 `manifest.json` 的可信构建目录绝对路径。显式配置优先。现有 1.2.0 使用旧本机服务和广泛会话权限，不能通过此版检查。缺包时侧栏仍可使用。启动核验结果与网站是否登录、平台是否授权各自独立。
+**CookieBridge 是独立的外部插件。** 给需要的浏览器单独打开它。工作台在「快捷访问」提供已勾选的网站入口，授权流程和后续直连 `media_infra` 由原插件负责。[原工程的独立桌面构建](../../gitee/media_crawler/MediaCrawlerPro-CookieBridge/desktop/README.md)提供站点登录入口和可选的 Infra 个人连接。不随桌面仓库分发。把该构建放在可执行文件旁的 `cookiebridge/`，也可将 `MEDIA_DESKTOP_COOKIEBRIDGE_DIR` 设为含 `manifest.json` 的可信构建目录绝对路径。显式配置优先。现有 1.2.0 使用旧本机服务和广泛会话权限，不能通过此版检查。缺包时侧栏仍可使用。启动核验结果与网站是否登录、平台是否授权各自独立。
 
 [查看界面、兼容条件和实测范围](docs/review/desktop/extensions/README.md) · [桌面端规格](docs/spec/0001_desktop/0005_embedded-browser.md#cookiebridge)
 

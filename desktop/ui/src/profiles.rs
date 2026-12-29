@@ -12,15 +12,45 @@ pub(super) enum Destination {
     Extensions,
     Douyin,
     Xiaohongshu,
+    Kuaishou,
+    Bilibili,
+    Weibo,
+    Tieba,
+    Zhihu,
 }
 
 impl Destination {
-    fn key(self) -> &'static str {
+    pub const SITES: [Self; 9] = [
+        Self::Account(Site::Doubao),
+        Self::Account(Site::Muse),
+        Self::Douyin,
+        Self::Xiaohongshu,
+        Self::Kuaishou,
+        Self::Bilibili,
+        Self::Weibo,
+        Self::Tieba,
+        Self::Zhihu,
+    ];
+
+    pub fn needs_bridge(self) -> bool {
+        !matches!(self, Self::Account(_) | Self::Extensions)
+    }
+
+    pub fn visible(self, selected: &profile_client::Shortcuts, extensions: Extensions) -> bool {
+        selected.contains(self.key()) && (!self.needs_bridge() || extensions.cookie_bridge)
+    }
+
+    pub fn key(self) -> &'static str {
         match self {
             Self::Account(site) => site.key(),
             Self::Extensions => "extensions",
             Self::Douyin => "douyin",
             Self::Xiaohongshu => "xiaohongshu",
+            Self::Kuaishou => "kuaishou",
+            Self::Bilibili => "bilibili",
+            Self::Weibo => "weibo",
+            Self::Tieba => "tieba",
+            Self::Zhihu => "zhihu",
         }
     }
 }
@@ -38,6 +68,9 @@ pub(super) enum Action {
     New,
     NewExtensions,
     Edit(String),
+    ManageSites(String),
+    SitesTab(bool),
+    ToggleSite(Destination),
     Retire(String),
     Rename(String),
     Select(Proxy),
@@ -73,6 +106,8 @@ pub(super) struct Form {
     pub name: String,
     pub proxy: Proxy,
     pub extensions: Extensions,
+    pub shortcuts: profile_client::Shortcuts,
+    pub sites_tab: bool,
     pub mode: Mode,
     pub issue: Option<Issue>,
 }
@@ -103,6 +138,7 @@ impl Form {
                     && item.display_name == self.name.trim()
                     && item.proxy == self.proxy
                     && item.extensions == self.extensions
+                    && item.shortcuts == self.shortcuts
             }
     }
 }
@@ -153,17 +189,24 @@ impl Request {
             Call::Write(f) => match f.mode {
                 Mode::Create => {
                     client
-                        .create_with_extensions(&f.id, f.name.trim(), f.proxy, f.extensions)
+                        .create_configured(
+                            &f.id,
+                            f.name.trim(),
+                            f.proxy,
+                            Some(f.extensions),
+                            Some(f.shortcuts),
+                        )
                         .await
                 }
                 Mode::Edit(revision) => {
                     client
-                        .update_with_extensions(
+                        .update_configured(
                             &f.id,
                             revision,
                             f.name.trim(),
                             f.proxy,
-                            f.extensions,
+                            Some(f.extensions),
+                            Some(f.shortcuts),
                         )
                         .await
                 }
@@ -350,11 +393,15 @@ impl Profiles {
                 self.list_error = None;
                 return Some(self.begin(Call::List));
             }
-            Action::New | Action::NewExtensions | Action::Edit(_) | Action::Retire(_)
+            Action::New
+            | Action::NewExtensions
+            | Action::Edit(_)
+            | Action::ManageSites(_)
+            | Action::Retire(_)
                 if self.loaded && self.form.is_none() =>
             {
                 self.form = match &action {
-                    Action::Edit(id) | Action::Retire(id) => {
+                    Action::Edit(id) | Action::ManageSites(id) | Action::Retire(id) => {
                         let item = self
                             .find(id)
                             .filter(|p| p.phase == Phase::Stopped && !self.in_flight(id))?;
@@ -363,6 +410,8 @@ impl Profiles {
                             name: item.display_name.clone(),
                             proxy: item.proxy.clone(),
                             extensions: item.extensions,
+                            shortcuts: item.shortcuts.clone(),
+                            sites_tab: matches!(action, Action::ManageSites(_)),
                             mode: if matches!(action, Action::Retire(_)) {
                                 Mode::Retire(item.revision)
                             } else {
@@ -379,6 +428,8 @@ impl Profiles {
                             side_panel: true,
                             cookie_bridge: true,
                         },
+                        shortcuts: profile_client::default_shortcuts(),
+                        sites_tab: false,
                         mode: Mode::Create,
                         issue: None,
                     }),
@@ -387,6 +438,8 @@ impl Profiles {
                         name: String::new(),
                         proxy: Proxy::Direct,
                         extensions: Extensions::default(),
+                        shortcuts: profile_client::default_shortcuts(),
+                        sites_tab: false,
                         mode: Mode::Create,
                         issue: None,
                     }),
@@ -416,6 +469,18 @@ impl Profiles {
             _ if !self.busy() => {
                 let form = self.form.as_mut().filter(|form| form.editable())?;
                 match action {
+                    Action::SitesTab(show) => {
+                        form.sites_tab = show;
+                        return None;
+                    }
+                    Action::ToggleSite(site)
+                        if site != Destination::Extensions
+                            && (!site.needs_bridge() || form.extensions.cookie_bridge) =>
+                    {
+                        if !form.shortcuts.remove(site.key()) {
+                            form.shortcuts.insert(site.key().into());
+                        }
+                    }
                     Action::Rename(name) => form.name = name,
                     Action::Select(proxy) => form.proxy = proxy,
                     Action::SidePanel(on) => form.extensions.side_panel = on,

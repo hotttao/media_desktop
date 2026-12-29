@@ -38,6 +38,36 @@ impl Site {
                 origin: "https://www.xiaohongshu.com",
                 home: "https://www.xiaohongshu.com/explore",
             }),
+            "kuaishou" => Some(Self {
+                key: "kuaishou",
+                host: "www.kuaishou.com",
+                origin: "https://www.kuaishou.com",
+                home: "https://www.kuaishou.com/",
+            }),
+            "bilibili" => Some(Self {
+                key: "bilibili",
+                host: "www.bilibili.com",
+                origin: "https://www.bilibili.com",
+                home: "https://www.bilibili.com/",
+            }),
+            "weibo" => Some(Self {
+                key: "weibo",
+                host: "weibo.com",
+                origin: "https://weibo.com",
+                home: "https://weibo.com/",
+            }),
+            "tieba" => Some(Self {
+                key: "tieba",
+                host: "tieba.baidu.com",
+                origin: "https://tieba.baidu.com",
+                home: "https://tieba.baidu.com/",
+            }),
+            "zhihu" => Some(Self {
+                key: "zhihu",
+                host: "www.zhihu.com",
+                origin: "https://www.zhihu.com",
+                home: "https://www.zhihu.com/",
+            }),
             "muse" => Some(Self {
                 key: "muse",
                 host: "muse.ai",

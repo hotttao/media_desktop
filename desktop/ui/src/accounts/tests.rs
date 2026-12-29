@@ -11,6 +11,7 @@ fn profile() -> Profile {
         phase: Phase::Running,
         session_id: Some("now".into()),
         extensions: profile_client::Extensions::default(),
+        shortcuts: profile_client::default_shortcuts(),
         engine: profile_client::BrowserEngine::Unknown,
         proxy_failure: None,
         extension_state: profile_client::ExtensionState::Off,

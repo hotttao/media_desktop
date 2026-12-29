@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use profile_domain::{Change, Settings, validate_id};
 pub use profile_domain::{
-    Error, ErrorKind, Extensions, Phase, Profile, Proxy, Repository, validate_node_ref,
+    Error, ErrorKind, Extensions, Phase, Profile, Proxy, Repository, Shortcuts, validate_node_ref,
 };
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -100,7 +100,21 @@ impl ProfileService {
         proxy: Proxy,
         extensions: Extensions,
     ) -> Result<Profile, Error> {
-        let settings = self.settings(name, proxy)?.with_extensions(extensions);
+        self.create_configured(id, name, proxy, extensions, Shortcuts::default())
+    }
+
+    pub fn create_configured(
+        &self,
+        id: &str,
+        name: &str,
+        proxy: Proxy,
+        extensions: Extensions,
+        shortcuts: Shortcuts,
+    ) -> Result<Profile, Error> {
+        let settings = self
+            .settings(name, proxy)?
+            .with_extensions(extensions)
+            .with_shortcuts(shortcuts);
         let profile = Profile::new(id, settings)?;
         self.repo.insert(&profile)?;
         Ok(profile)
@@ -133,8 +147,23 @@ impl ProfileService {
         proxy: Proxy,
         extensions: Option<Extensions>,
     ) -> Result<Profile, Error> {
+        self.update_configured(id, expected, name, proxy, extensions, None)
+    }
+
+    pub fn update_configured(
+        &self,
+        id: &str,
+        expected: i64,
+        name: &str,
+        proxy: Proxy,
+        extensions: Option<Extensions>,
+        shortcuts: Option<Shortcuts>,
+    ) -> Result<Profile, Error> {
         validate_target(id, expected)?;
         let mut settings = self.settings(name, proxy)?;
+        if let Some(sites) = shortcuts {
+            settings = settings.with_shortcuts(sites);
+        }
         if let Some(selected) = extensions {
             settings = settings.with_extensions(selected);
         }

@@ -57,11 +57,15 @@ impl wire::BrowserProfileService for Handler {
         let proxy =
             decode_proxy(req.proxy).ok_or_else(|| Status::invalid_argument("invalid proxy"))?;
         self.profile(move |service| {
-            service.create_with_extensions(
+            service.create_configured(
                 req.profile_id.as_str(),
                 req.display_name.as_str(),
                 proxy,
                 req.extensions.map(decode_extensions).unwrap_or_default(),
+                req.shortcuts
+                    .map(decode_shortcuts)
+                    .transpose()?
+                    .unwrap_or_default(),
             )
         })
         .await
@@ -140,12 +144,13 @@ impl wire::BrowserProfileService for Handler {
         let proxy =
             decode_proxy(req.proxy).ok_or_else(|| Status::invalid_argument("invalid proxy"))?;
         self.profile(move |service| {
-            service.update_with_extensions(
+            service.update_configured(
                 req.profile_id.as_str(),
                 req.expected_revision,
                 req.display_name.as_str(),
                 proxy,
                 req.extensions.map(decode_extensions),
+                req.shortcuts.map(decode_shortcuts).transpose()?,
             )
         })
         .await
@@ -240,6 +245,10 @@ fn decode_proxy(value: Option<wire::ProxySelection>) -> Option<Proxy> {
     }
 }
 
+fn decode_shortcuts(value: wire::SiteShortcuts) -> Result<profile_service::Shortcuts, Error> {
+    profile_service::Shortcuts::from_keys(value.site_keys.iter().map(|s| s.as_str()))
+}
+
 fn decode_extensions(value: wire::Extensions) -> Extensions {
     Extensions {
         side_panel: value.side_panel,
@@ -289,6 +298,9 @@ fn encode_profile(profile: Profile, lifecycle: Option<&Lifecycle>) -> wire::Brow
         profile_id: profile.profile_id.into(),
         display_name: profile.display_name.into(),
         proxy: Some(proxy),
+        shortcuts: Some(wire::SiteShortcuts {
+            site_keys: profile.shortcuts.keys().map(Into::into).collect(),
+        }),
         extensions: Some(wire::Extensions {
             side_panel: profile.extensions.side_panel,
             cookie_bridge: profile.extensions.cookie_bridge,

@@ -11,6 +11,23 @@ pub(super) fn selection(options: Extensions) -> &'static str {
     }
 }
 
+pub(super) fn switch_style(on: bool) -> impl Fn(&iced::Theme, toggler::Status) -> toggler::Style {
+    move |theme, status| {
+        let track = if on { GREEN } else { color!(0xc8cfcc) };
+        let background = match status {
+            toggler::Status::Disabled { .. } => track.scale_alpha(0.5),
+            toggler::Status::Hovered { .. } if on => ACCENT,
+            toggler::Status::Hovered { .. } => color!(0xaeb8b4),
+            _ => track,
+        };
+        toggler::Style {
+            background: background.into(),
+            foreground: WHITE.into(),
+            ..toggler::default(theme, status)
+        }
+    }
+}
+
 pub(super) fn fields(options: Extensions, editable: bool) -> Element<'static, Action> {
     let choice =
         |icon, label: &'static str, description: &'static str, on, change: fn(bool) -> Action| {
@@ -18,20 +35,7 @@ pub(super) fn fields(options: Extensions, editable: bool) -> Element<'static, Ac
             let toggle = toggler(on)
                 .size(21)
                 .on_toggle_maybe(editable.then_some(change))
-                .style(move |theme, status| {
-                    let track = if on { GREEN } else { color!(0xc8cfcc) };
-                    let background = match status {
-                        toggler::Status::Disabled { .. } => track.scale_alpha(0.5),
-                        toggler::Status::Hovered { .. } if on => ACCENT,
-                        toggler::Status::Hovered { .. } => color!(0xaeb8b4),
-                        _ => track,
-                    };
-                    toggler::Style {
-                        background: background.into(),
-                        foreground: WHITE.into(),
-                        ..toggler::default(theme, status)
-                    }
-                });
+                .style(switch_style(on));
             row![
                 container(glyph(icon, 18, tone))
                     .center(32)
@@ -230,24 +234,6 @@ impl App {
                 ACCENT,
                 false,
             ));
-        }
-        if options.cookie_bridge {
-            let open = |label, site| {
-                let action = Action::Browser(p.profile_id.clone(), p.revision, Some(site));
-                control(
-                    label,
-                    self.profiles.can_open(p).then_some(profile_action(action)),
-                    INK,
-                    false,
-                )
-            };
-            info = info.push(
-                row![
-                    open("打开抖音", Destination::Douyin),
-                    open("打开小红书", Destination::Xiaohongshu)
-                ]
-                .spacing(10),
-            );
         }
         let inset = iced::Padding::default().left(49).right(18).bottom(16);
         column![edit, container(info).padding(inset)].into()

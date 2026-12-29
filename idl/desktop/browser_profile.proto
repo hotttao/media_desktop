@@ -102,6 +102,11 @@ enum ProxyFailure {
   PROXY_FAILURE_TUNNEL_CLOSED = 5;
 }
 
+// An empty list hides every shortcut. Keys identify built-in sites, never URLs.
+message SiteShortcuts {
+  repeated string site_keys = 1;
+}
+
 message BrowserProfile {
   string profile_id = 1;
   string display_name = 2;
@@ -114,6 +119,7 @@ message BrowserProfile {
   ExtensionState extension_state = 8;
   BrowserEngine engine = 9;
   ProxyFailure proxy_failure = 10;
+  SiteShortcuts shortcuts = 11;
 }
 
 message CreateRequest {
@@ -123,6 +129,8 @@ message CreateRequest {
   ProxySelection proxy = 3;
   // Omitted by older clients. Defaults to both off.
   Extensions extensions = 4;
+  // Omission uses the original desktop shortcuts.
+  SiteShortcuts shortcuts = 5;
 }
 
 message GetRequest {
@@ -143,6 +151,8 @@ message UpdateRequest {
   ProxySelection proxy = 4;
   // Omission preserves both settings. A present empty message disables both.
   Extensions extensions = 5;
+  // Omission preserves the saved selection.
+  SiteShortcuts shortcuts = 6;
 }
 
 // Retires the ID. Does not erase any on-disk data.

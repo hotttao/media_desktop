@@ -389,3 +389,53 @@ async fn tunnel_failure_is_scoped_to_the_stopped_revision() -> Result<(), TestEr
     lifecycle.shutdown();
     server.shutdown().await
 }
+
+#[tokio::test]
+async fn home_shortcuts_are_independent_and_empty_survives_restart() -> Result<(), TestError> {
+    let tmp = tempfile::tempdir()?;
+    let (server, client) = open(tmp.path()).await?;
+    let a = new_id();
+    let b = new_id();
+    let choices = profile_client::Shortcuts::from(["weibo".into(), "zhihu".into()]);
+    let ext = Extensions {
+        side_panel: false,
+        cookie_bridge: true,
+    };
+    let first = client
+        .create_configured(&a, "A", Proxy::Direct, Some(ext), Some(choices.clone()))
+        .await?;
+    assert_eq!(first.shortcuts, choices);
+    let other = client.create(&b, "B", Proxy::Direct).await?;
+    assert_eq!(other.shortcuts, profile_client::default_shortcuts());
+    // Older clients omit shortcuts even when they write other fields.
+    let renamed = client.update(&a, 1, "New A", Proxy::Direct).await?;
+    assert_eq!(renamed.shortcuts, choices);
+    assert_eq!(renamed.extensions, ext);
+    let updated = client
+        .update_with_extensions(&a, 2, "New A", Proxy::Direct, Extensions::default())
+        .await?;
+    assert_eq!(updated.shortcuts, choices);
+    let invalid = profile_client::Shortcuts::from(["file:///tmp/unknown".into()]);
+    assert_eq!(
+        client
+            .update_configured(&b, 1, "B", Proxy::Direct, None, Some(invalid))
+            .await,
+        Err(ClientError::Invalid)
+    );
+    let cleared = client
+        .update_configured(&b, 1, "B", Proxy::Direct, None, Some(Default::default()))
+        .await?;
+    assert!(cleared.shortcuts.is_empty());
+    assert_eq!(
+        client
+            .update_configured(&b, 1, "B", Proxy::Direct, None, Some(choices))
+            .await,
+        Err(ClientError::Conflict)
+    );
+    server.shutdown().await?;
+    let (server, client) = open(tmp.path()).await?;
+    assert_eq!(client.get(&a).await?, updated);
+    assert_eq!(client.get(&b).await?, cleared);
+    server.shutdown().await?;
+    Ok(())
+}

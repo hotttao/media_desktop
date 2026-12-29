@@ -13,6 +13,24 @@ fn trusted_sites_have_exact_origins() {
     ] {
         assert!(!site.contains(url));
     }
+    for key in [
+        "doubao",
+        "muse",
+        "douyin",
+        "xiaohongshu",
+        "kuaishou",
+        "bilibili",
+        "weibo",
+        "tieba",
+        "zhihu",
+    ] {
+        let Some(site) = Site::from_key(key) else {
+            panic!("unregistered {key}")
+        };
+        assert_eq!(site.key, key);
+        assert_eq!(site.origin, format!("https://{}", site.host));
+        assert!(site.contains(site.url()));
+    }
     assert!(Site::from_key("file:///").is_none());
 }
 

@@ -96,8 +96,7 @@ impl Profiles {
         let p = self.find(&id)?;
         if self.form.is_some()
             || p.revision != revision
-            || (matches!(site, Some(Destination::Douyin | Destination::Xiaohongshu))
-                && !p.extensions.cookie_bridge)
+            || (site.is_some_and(Destination::needs_bridge) && !p.extensions.cookie_bridge)
             || (site == Some(Destination::Extensions)
                 && (!(p.extensions.side_panel || p.extensions.cookie_bridge)
                     || (p.phase == Phase::Stopped && p.proxy != profile_client::Proxy::Direct)))

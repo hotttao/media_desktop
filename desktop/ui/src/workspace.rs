@@ -85,6 +85,7 @@ mod tests {
             phase: Phase::Stopped,
             proxy: Proxy::Direct,
             session_id: None,
+            shortcuts: profile_client::default_shortcuts(),
             extensions: profile_client::Extensions::default(),
             engine: profile_client::BrowserEngine::Unknown,
             proxy_failure: None,

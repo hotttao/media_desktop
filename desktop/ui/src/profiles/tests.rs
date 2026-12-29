@@ -10,6 +10,7 @@ fn item(id: &str, name: &str, revision: i64) -> Profile {
         phase: Phase::Stopped,
         session_id: None,
         extensions: Extensions::default(),
+        shortcuts: profile_client::default_shortcuts(),
         engine: profile_client::BrowserEngine::Unknown,
         proxy_failure: None,
         extension_state: ExtensionState::Off,
@@ -180,6 +181,11 @@ fn login_shortcuts_require_cookie_bridge_and_allow_manual_use_if_loading_failed(
     for (site, key) in [
         (Destination::Douyin, "douyin"),
         (Destination::Xiaohongshu, "xiaohongshu"),
+        (Destination::Kuaishou, "kuaishou"),
+        (Destination::Bilibili, "bilibili"),
+        (Destination::Weibo, "weibo"),
+        (Destination::Tieba, "tieba"),
+        (Destination::Zhihu, "zhihu"),
     ] {
         let open = Action::Browser("a".into(), 1, Some(site));
         local(&mut state, open);
@@ -776,4 +782,61 @@ fn subscription_actions_share_the_refresh_gate_and_retain_drafts() {
     );
     assert_eq!(state.subscription, subscription);
     assert_eq!(draft(&state).name, "我的浏览器");
+}
+
+#[test]
+fn manage_sites_only_changes_the_selected_draft_until_saved() {
+    let a = item("a", "A", 1);
+    let b = item("b", "B", 1);
+    let mut state = loaded(vec![a.clone(), b.clone()]);
+    local(&mut state, Action::ManageSites("a".into()));
+    assert!(draft(&state).sites_tab);
+    let zhihu = Destination::Zhihu;
+    local(&mut state, Action::ToggleSite(zhihu));
+    assert!(!draft(&state).shortcuts.contains("zhihu"));
+    local(&mut state, Action::CookieBridge(true));
+    local(&mut state, Action::ToggleSite(zhihu));
+    local(
+        &mut state,
+        Action::ToggleSite(Destination::Account(Site::Muse)),
+    );
+    local(&mut state, Action::SitesTab(false));
+    assert!(draft(&state).shortcuts.contains("zhihu"));
+    assert!(!draft(&state).shortcuts.contains("muse"));
+    local(&mut state, Action::Cancel);
+    assert_eq!(state.items, [a, b.clone()]);
+    local(&mut state, Action::ManageSites("a".into()));
+    local(
+        &mut state,
+        Action::ToggleSite(Destination::Account(Site::Doubao)),
+    );
+    local(
+        &mut state,
+        Action::ToggleSite(Destination::Account(Site::Muse)),
+    );
+    let write = dispatch(&mut state, Action::Submit);
+    let Call::Write(saved) = write.call else {
+        panic!("missing write")
+    };
+    let mut response = item("a", "A", 2);
+    assert!(!saved.matches_result(&response));
+    response.shortcuts = saved.shortcuts;
+    local(
+        &mut state,
+        Action::Snapshot(write.serial, Ok(response.clone())),
+    );
+    assert!(state.form.is_none());
+    assert_eq!(state.items, [response, b]);
+    local(&mut state, Action::New);
+    assert_eq!(draft(&state).shortcuts, profile_client::default_shortcuts());
+    assert!(!draft(&state).sites_tab);
+}
+
+#[test]
+fn running_profiles_do_not_open_the_site_editor() {
+    let mut running = item("a", "A", 2);
+    running.phase = Phase::Running;
+    let mut state = loaded(vec![running]);
+    local(&mut state, Action::ManageSites("a".into()));
+    assert!(state.form.is_none());
 }

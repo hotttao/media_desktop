@@ -29,13 +29,8 @@ fn setting(icon: Glyph, name: &'static str, value: String, action: Option<Messag
         .on_press_maybe(action)
         .into()
 }
-fn launch_button(site: Site, enabled: bool, msg: Message) -> Ui<'static> {
-    let primary = site == Site::Doubao;
-    let label = if primary {
-        "打开豆包"
-    } else {
-        "打开 Muse"
-    };
+fn launch_button(site: Destination, primary: bool, enabled: bool, msg: Message) -> Ui<'static> {
+    let label = format!("打开 {}", shortcuts::label(site));
     let tone = if enabled {
         if primary { WHITE } else { INK }
     } else {
@@ -48,7 +43,7 @@ fn launch_button(site: Site, enabled: bool, msg: Message) -> Ui<'static> {
     .align_y(Center)
     .spacing(6);
     styled_button(
-        container(label).center_x(84).into(),
+        container(label).center_x(110).into(),
         enabled.then_some(msg),
         if primary { GREEN } else { INK },
         primary,
@@ -270,19 +265,40 @@ impl App {
         container(boxy).padding(24).center(Fill).into()
     }
 
-    fn sites(&self, p: &Profile) -> Ui<'static> {
+    fn sites(&self, p: &Profile, home: bool) -> Ui<'static> {
         let available = self.profiles.can_open(p);
-        let entry = |site: Site| {
-            let binding = self
-                .profiles
-                .accounts
-                .as_ref()
-                .and_then(|a| a.lists.get(&p.profile_id))
-                .map(|l| l.status(p, site));
+        let sites = if home {
+            shortcuts::visible(p)
+        } else {
+            vec![
+                Destination::Account(Site::Doubao),
+                Destination::Account(Site::Muse),
+            ]
+        };
+        let mut content = column![].width(Fill);
+        if sites.is_empty() {
+            let hint = if p.phase == Phase::Stopped {
+                "还没有快捷入口，点「管理网站」选择要显示的网站。"
+            } else {
+                "当前浏览器未启用任何网站。"
+            };
+            content = content.push(container(note(hint, MUTED)).padding([22, 20]));
+        }
+        for (index, site) in sites.into_iter().enumerate() {
+            let binding = match site {
+                Destination::Account(account) => self
+                    .profiles
+                    .accounts
+                    .as_ref()
+                    .and_then(|a| a.lists.get(&p.profile_id))
+                    .map(|l| l.status(p, account)),
+                _ => None,
+            };
             let host = match site {
-                Site::Doubao => "www.doubao.com",
-                Site::Muse if !p.extensions.side_panel => "muse.ai · 启用侧边栏可用多图视频",
-                Site::Muse
+                Destination::Account(Site::Muse) if !p.extensions.side_panel => {
+                    "muse.ai · 启用侧边栏可用多图视频"
+                }
+                Destination::Account(Site::Muse)
                     if p.phase == Phase::Running
                         && !matches!(
                             p.extension_state,
@@ -292,14 +308,14 @@ impl App {
                 {
                     "muse.ai · 请检查侧边栏"
                 }
-                Site::Muse => "muse.ai · 侧边栏 → Muse 视频",
+                _ => shortcuts::host(site),
             };
             let msg = profile_action(Action::Browser(
                 p.profile_id.clone(),
                 p.revision,
-                Some(Destination::Account(site)),
+                Some(site),
             ));
-            let mut identity = row![text(site.label()).font(BOLD).color(INK).size(16)]
+            let mut identity = row![text(shortcuts::label(site)).font(BOLD).color(INK).size(16)]
                 .align_y(Center)
                 .spacing(9);
             if let Some(status) = binding {
@@ -313,18 +329,26 @@ impl App {
             let detail = column![identity, text(host).color(MUTED).size(13)]
                 .spacing(4)
                 .width(Fill);
-            let favicon =
-                container(site_icon(site, if site == Site::Muse { 32 } else { 40 })).center(42);
-            row![favicon, detail, launch_button(site, available, msg)]
+            if index > 0 {
+                content = content.push(line());
+            }
+            let favicon = container(shortcuts::icon(site, 36)).center(42);
+            content = content.push(
+                row![
+                    favicon,
+                    detail,
+                    launch_button(site, index == 0, available, msg)
+                ]
                 .spacing(15)
                 .align_y(Center)
                 .padding(if self.workspace.compact {
                     [14, 12]
                 } else {
-                    [19, 20]
-                })
-        };
-        section(column![entry(Site::Doubao), line(), entry(Site::Muse)].into())
+                    [17, 20]
+                }),
+            );
+        }
+        section(content.into())
     }
 
     fn overview(&self, p: &Profile) -> Ui<'static> {
@@ -372,8 +396,23 @@ impl App {
             .into(),
         );
         column![
-            title("快捷访问"),
-            self.sites(p),
+            row![
+                title("快捷访问"),
+                space::horizontal(),
+                if p.phase == Phase::Stopped {
+                    control(
+                        "管理网站",
+                        (!self.profiles.in_flight(&p.profile_id))
+                            .then(|| profile_action(Action::ManageSites(p.profile_id.clone()))),
+                        ACCENT,
+                        false,
+                    )
+                } else {
+                    note("关闭浏览器后可管理网站", MUTED)
+                }
+            ]
+            .align_y(Center),
+            self.sites(p, true),
             Space::new().height(6),
             title("浏览器设置"),
             options
@@ -396,7 +435,7 @@ impl App {
         } else {
             "先打开站点并在浏览器中登录，再点「管理绑定」核验账号。手动使用无需绑定。"
         };
-        column![heading, self.sites(p), note(guide, MUTED)]
+        column![heading, self.sites(p, false), note(guide, MUTED)]
             .spacing(15)
             .into()
     }
@@ -665,7 +704,8 @@ impl App {
         };
         self.scroll(column![
             block(Glyph::Browser,"创建独立浏览器","新建浏览器并命名。同一个网站的不同账号分别使用不同的浏览器。按 Ctrl + F 查找名称。"),
-            block(Glyph::Users,"登录豆包和 Muse","点站点右侧的打开按钮，在独立浏览器窗口登录。两个网站可以共用一份浏览器资料，站点自行决定登录有效期。"),
+            block(Glyph::Globe,"管理快捷访问","关闭浏览器后点「管理网站」，选择首页显示的网站。启用 CookieBridge 可选更多站点。隐藏入口会保留已有登录和账号绑定。"),
+            block(Glyph::Users,"选择首页网站","关闭浏览器，在「快捷访问」点「管理网站」。每个浏览器可单独选择入口。隐藏网站会保留登录和绑定。"),
             block(Glyph::Panel,"多图生成视频","在受管 Chromium 打开 Muse 空白对话，点击 Media Desktop 扩展，选择「Muse 视频」。按顺序添加多张参考图并描述动作，点「上传并填入 Muse」。核对附件和用量后在网页发送。"),
             block(Glyph::Shield,"核对账号","在「站点账号」中识别并确认绑定。无法确认身份时仍可手动使用。解除绑定不会退出网站。"),
             block(Glyph::Extensions,"使用扩展","关闭浏览器后，在「浏览器设置」中点「扩展」，可分别启用侧边栏和 CookieBridge。打开站点后，点浏览器工具栏的 Media Desktop 图标。若工具栏没有图标，请在扩展菜单中查找。"),

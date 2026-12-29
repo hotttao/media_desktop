@@ -408,12 +408,9 @@ impl Context {
 
 fn validate_site(site: &str) -> Result<&'static str, Error> {
     match site {
-        "" | "doubao" => Ok("doubao"),
-        "muse" => Ok("muse"),
+        "" => Ok("doubao"),
         "extensions" => Ok("extensions"),
-        "douyin" => Ok("douyin"),
-        "xiaohongshu" => Ok("xiaohongshu"),
-        _ => Err(ErrorKind::Invalid.into()),
+        _ => profile_domain::Shortcuts::known(site).ok_or_else(|| ErrorKind::Invalid.into()),
     }
 }
 

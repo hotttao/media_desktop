@@ -68,6 +68,7 @@ fn chromium_profile_modes() -> crate::AppResult {
             revision: 2,
             session_id: Some(profile_client::new_id()),
             extensions,
+            shortcuts: Default::default(),
         };
         let mut chrome = Chrome::launch_with_source(
             dir.path(),

@@ -344,7 +344,13 @@ impl App {
                 if let Some(request) = request {
                     return Task::perform(request.send(client.clone()), Message::Profiles);
                 }
-                if opening && self.profiles.form.as_ref().is_some_and(|f| !f.retiring()) {
+                if opening
+                    && self
+                        .profiles
+                        .form
+                        .as_ref()
+                        .is_some_and(|f| !f.retiring() && !f.sites_tab)
+                {
                     return operation::focus("name").chain(operation::move_cursor_to_end("name"));
                 }
                 if refresh && let Some(accounts) = &mut self.profiles.accounts {
@@ -375,6 +381,7 @@ mod tests {
             proxy: Proxy::Direct,
             phase: Phase::Stopped,
             session_id: None,
+            shortcuts: profile_client::default_shortcuts(),
             extensions: profile_client::Extensions::default(),
             engine: profile_client::BrowserEngine::Unknown,
             proxy_failure: None,

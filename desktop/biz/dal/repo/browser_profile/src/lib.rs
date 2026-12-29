@@ -11,6 +11,7 @@ use std::{
 
 use profile_domain::{
     Change, Dependencies, Error, ErrorKind, Extensions, Phase, Profile, Proxy, Repository,
+    Shortcuts,
 };
 use rusqlite::{
     Connection, ErrorCode, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior,
@@ -71,10 +72,10 @@ impl Repository for SqliteProfiles {
             let (mode, key) = proxy_columns(&profile.proxy);
             tx.execute(
                 "INSERT INTO browser_profiles (profile_id, display_name, proxy_mode, node_ref, revision, phase,
-                        side_panel, cookie_bridge)
-                 VALUES (?1, ?2, ?3, ?4, 1, 'stopped', ?5, ?6)",
+                        side_panel, cookie_bridge, site_shortcuts)
+                 VALUES (?1, ?2, ?3, ?4, 1, 'stopped', ?5, ?6, ?7)",
                 params![profile.profile_id, profile.display_name, mode, key,
-                        profile.extensions.side_panel, profile.extensions.cookie_bridge],
+                        profile.extensions.side_panel, profile.extensions.cookie_bridge,profile.shortcuts.bits()],
             ).map_err(storage_error)?;
             Ok(())
         })
@@ -89,7 +90,7 @@ impl Repository for SqliteProfiles {
         let db = self.lock()?;
         let mut statement = db
             .prepare(
-                "SELECT profile_id, display_name, proxy_mode, node_ref, revision, phase, session_id, side_panel, cookie_bridge
+                "SELECT profile_id, display_name, proxy_mode, node_ref, revision, phase, session_id, side_panel, cookie_bridge, site_shortcuts
              FROM browser_profiles WHERE phase <> 'retired' ORDER BY display_name, profile_id",
             )
             .map_err(storage_error)?;
@@ -120,10 +121,10 @@ impl Repository for SqliteProfiles {
             let written = tx.execute(
                 "UPDATE browser_profiles SET display_name = ?1, proxy_mode = ?2, node_ref = ?3,
                         phase = ?4, session_id = ?5, revision = revision + 1,
-                        side_panel = ?6, cookie_bridge = ?7
+                        side_panel = ?6, cookie_bridge = ?7, site_shortcuts = ?12
                  WHERE profile_id = ?8 AND revision = ?9 AND phase = ?10 AND session_id IS ?11",
                 params![next.display_name, mode, key, phase_name(next.phase), next.session_id,
-                        next.extensions.side_panel, next.extensions.cookie_bridge, id, expected, phase_name(old_phase), old_session],
+                        next.extensions.side_panel, next.extensions.cookie_bridge, id, expected, phase_name(old_phase), old_session, next.shortcuts.bits()],
             ).map_err(storage_error)?;
             if written == 0 {
                 let latest = read(tx, id)?;
@@ -140,7 +141,7 @@ impl Repository for SqliteProfiles {
 
 fn read(db: &Connection, id: &str) -> Result<Profile, Error> {
     db.query_row(
-        "SELECT profile_id, display_name, proxy_mode, node_ref, revision, phase, session_id, side_panel, cookie_bridge
+        "SELECT profile_id, display_name, proxy_mode, node_ref, revision, phase, session_id, side_panel, cookie_bridge, site_shortcuts
          FROM browser_profiles WHERE profile_id = ?1",
         [id],
         decode,
@@ -191,6 +192,8 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<Profile> {
         revision: row.get(4)?,
         phase,
         session_id: row.get(6)?,
+        shortcuts: Shortcuts::from_bits(row.get(9)?)
+            .ok_or_else(|| malformed(9, "invalid site shortcuts"))?,
         extensions: Extensions {
             side_panel: row.get(7)?,
             cookie_bridge: row.get(8)?,

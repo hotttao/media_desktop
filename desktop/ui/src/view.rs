@@ -4,6 +4,7 @@ mod detail;
 mod extensions;
 mod infra;
 mod shell;
+mod shortcuts;
 use crate::workspace::Page;
 use art::{Glyph, glyph, logo, portrait, site_icon};
 
@@ -185,9 +186,14 @@ impl Profiles {
             Mode::Edit(_) => ("编辑浏览器", "保存修改"),
             Mode::Retire(_) => ("退役此浏览器？", "确认退役"),
         };
+        let heading = if form.sites_tab && matches!(form.mode, Mode::Edit(_)) {
+            format!("{title} · {}", cut(&form.name, 14))
+        } else {
+            title.to_string()
+        };
         let mut body = column![
             row![
-                text(title).font(BOLD).color(INK).size(19),
+                text(heading).font(BOLD).color(INK).size(19),
                 space::horizontal(),
                 glyph(Glyph::Browser, 21, MUTED)
             ]
@@ -207,24 +213,36 @@ impl Profiles {
                         .color(RED),
                 );
         } else {
-            body = body.push(self.fields(form)).push(extensions::fields(
-                form.extensions,
-                !self.busy() && form.editable(),
-            ));
+            let editable = !self.busy() && form.editable();
+            body = body.push(shortcuts::tabs(form, editable));
+            body = if form.sites_tab {
+                body.push(shortcuts::choices(form, editable))
+            } else {
+                body.push(self.fields(form))
+                    .push(extensions::fields(form.extensions, editable))
+            };
         }
-        if matches!(form.mode, Mode::Create) {
+        if matches!(form.mode, Mode::Create) && !form.sites_tab {
             body = body.push(
                 text("每个浏览器独立保存登录资料和扩展设置。")
                     .size(13)
                     .color(MUTED),
             );
         }
+        if form.sites_tab && form.editable() && (!form.valid_name() || !self.known(&form.proxy)) {
+            let hint = if !form.valid_name() {
+                "请先在「基本设置」填写有效的浏览器名称。"
+            } else {
+                "请先在「基本设置」选择可用的代理节点。"
+            };
+            body = body.push(text(hint).size(13).color(RED));
+        }
         let primary = match &form.issue {
             Some(Issue::Review) => {
                 if let Some(item) = self.find(&form.id) {
                     body = body.push(text(format!(
-                        "当前版本 {}   ·   {}   ·   {}\n扩展设置    {}\n上方保留了你的草稿。核对后可基于当前版本继续编辑。",
-                        item.revision, item.display_name, self.output(&item.proxy), extensions::selection(item.extensions)
+                        "当前版本 {}   ·   {}   ·   {}\n扩展设置    {}\n快捷访问    {}\n上方保留了你的草稿。核对后可基于当前版本继续编辑。",
+                        item.revision, item.display_name, self.output(&item.proxy), extensions::selection(item.extensions),shortcuts::summary(item)
                     )).size(14).color(ACCENT));
                 }
                 control(

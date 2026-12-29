@@ -31,6 +31,21 @@ pub struct SubscriptionStatus {
     pub updated_at: u64,
 }
 
+pub type Shortcuts = std::collections::BTreeSet<String>;
+
+pub fn default_shortcuts() -> Shortcuts {
+    ["doubao", "muse", "douyin", "xiaohongshu"]
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
+fn encode_shortcuts(keys: Shortcuts) -> wire::SiteShortcuts {
+    wire::SiteShortcuts {
+        site_keys: keys.into_iter().map(Into::into).collect(),
+    }
+}
+
 /// Allocate once per draft. Keep the ID across timeouts and reconciliation.
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
@@ -43,6 +58,7 @@ pub struct Profile {
     pub proxy: Proxy,
     pub proxy_failure: Option<ProxyFailure>,
     pub extensions: Extensions,
+    pub shortcuts: Shortcuts,
     pub extension_state: ExtensionState,
     pub engine: BrowserEngine,
     pub revision: i64,
@@ -166,7 +182,7 @@ impl Client {
         display_name: &str,
         proxy: Proxy,
     ) -> Result<Profile, ClientError> {
-        self.create_request(profile_id, display_name, proxy, None)
+        self.create_configured(profile_id, display_name, proxy, None, None)
             .await
     }
 
@@ -177,22 +193,24 @@ impl Client {
         proxy: Proxy,
         extensions: Extensions,
     ) -> Result<Profile, ClientError> {
-        self.create_request(profile_id, display_name, proxy, Some(extensions))
+        self.create_configured(profile_id, display_name, proxy, Some(extensions), None)
             .await
     }
 
-    async fn create_request(
+    pub async fn create_configured(
         &self,
         profile_id: &str,
         display_name: &str,
         proxy: Proxy,
         extensions: Option<Extensions>,
+        shortcuts: Option<Shortcuts>,
     ) -> Result<Profile, ClientError> {
         let request = self.request(wire::CreateRequest {
             profile_id: profile_id.to_owned().into(),
             display_name: display_name.to_owned().into(),
             proxy: Some(encode_proxy(proxy)),
             extensions: extensions.map(encode_extensions),
+            shortcuts: shortcuts.map(encode_shortcuts),
         });
         decode_profile(call(self.rpc.create(request)).await?)
     }
@@ -263,8 +281,15 @@ impl Client {
         display_name: &str,
         proxy: Proxy,
     ) -> Result<Profile, ClientError> {
-        self.update_request(profile_id, expected_revision, display_name, proxy, None)
-            .await
+        self.update_configured(
+            profile_id,
+            expected_revision,
+            display_name,
+            proxy,
+            None,
+            None,
+        )
+        .await
     }
 
     pub async fn update_with_extensions(
@@ -275,23 +300,25 @@ impl Client {
         proxy: Proxy,
         extensions: Extensions,
     ) -> Result<Profile, ClientError> {
-        self.update_request(
+        self.update_configured(
             profile_id,
             expected_revision,
             display_name,
             proxy,
             Some(extensions),
+            None,
         )
         .await
     }
 
-    async fn update_request(
+    pub async fn update_configured(
         &self,
         profile_id: &str,
         expected_revision: i64,
         display_name: &str,
         proxy: Proxy,
         extensions: Option<Extensions>,
+        shortcuts: Option<Shortcuts>,
     ) -> Result<Profile, ClientError> {
         let request = self.request(wire::UpdateRequest {
             profile_id: profile_id.to_owned().into(),
@@ -299,6 +326,7 @@ impl Client {
             display_name: display_name.to_owned().into(),
             proxy: Some(encode_proxy(proxy)),
             extensions: extensions.map(encode_extensions),
+            shortcuts: shortcuts.map(encode_shortcuts),
         });
         decode_profile(call(self.rpc.update(request)).await?)
     }
@@ -467,6 +495,10 @@ fn decode_profile(value: wire::BrowserProfile) -> Result<Profile, ClientError> {
     }
     Ok(Profile {
         proxy_failure,
+        shortcuts: value
+            .shortcuts
+            .map(|sites| sites.site_keys.into_iter().map(|s| s.to_string()).collect())
+            .unwrap_or_else(default_shortcuts),
         extensions,
         extension_state,
         engine: match value.engine {

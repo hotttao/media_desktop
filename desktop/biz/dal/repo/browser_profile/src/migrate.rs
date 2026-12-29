@@ -6,6 +6,7 @@ use super::storage_error;
 const PROFILES: &str = include_str!("../../../../../migrations/0001_browser_profiles.sql");
 const ACCOUNTS: &str = include_str!("../../../../../migrations/0002_site_accounts.sql");
 const EXTENSIONS: &str = include_str!("../../../../../migrations/0003_profile_extensions.sql");
+const SHORTCUTS: &str = include_str!("../../../../../migrations/0004_site_shortcuts.sql");
 
 pub(super) fn initialize(db: &Connection) -> Result<(), Error> {
     db.pragma_update(None, "foreign_keys", true)
@@ -36,6 +37,11 @@ pub(super) fn initialize(db: &Connection) -> Result<(), Error> {
     }
     db.prepare("SELECT side_panel, cookie_bridge FROM browser_profiles")
         .map_err(storage_error)?;
+    if installed < 4 {
+        apply(db, 3, SHORTCUTS)?;
+    }
+    db.prepare("SELECT site_shortcuts FROM browser_profiles")
+        .map_err(storage_error)?;
     Ok(())
 }
 
@@ -43,7 +49,7 @@ fn version(db: &Connection) -> Result<i64, Error> {
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(storage_error)?;
-    if !(0..=3).contains(&version) {
+    if !(0..=4).contains(&version) {
         return Err(Error::with_source(
             ErrorKind::Internal,
             format!("unsupported database version {version}"),
