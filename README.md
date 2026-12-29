@@ -35,6 +35,10 @@
 
 这是[可选的个人连接验证](docs/spec/0001_desktop/0008_infra.md)。默认使用本机模式。平台模式需要可用的系统浏览器、系统 curl、支持解压扩展的 Chromium 和已启用桌面授权的 Infra 服务。
 
+安装后，`make run`、`cargo run -p media-desktop` 和桌面菜单可共用[数据目录](#数据目录与默认出口)下的 `infra.json`。文件包含 `origin`（平台来源）、`cookiebridge_dir`（联网构建的绝对路径）、`cookiebridge_sha256`（审核过的 64 位小写十六进制摘要），无需存储账号或令牌。显式设置 `DESKTOP_INFRA_ORIGIN` 时使用下方整组环境变量。两种配置均缺失时保持离线模式。
+
+窗口标题为「Media Desktop · Infra」时，请先登录，再启动浏览器。代理配置先打开站点核对出口，然后在拼图菜单打开 CookieBridge。若显示「平台未接入」，当前浏览器仍在使用离线包，请关闭它并从联网工作台重新打开。
+
 本机开发网关可用 `DESKTOP_INFRA_ORIGIN=http://127.0.0.1:18000`，CookieBridge 必须按同一地址构建并更新摘要。这是唯一允许的 HTTP 地址，不能改用 localhost、其他端口或尾斜杠。请先确认端口由可信本机服务占用，其他环境使用 HTTPS。
 
 1. 关闭桌面工作台。设置 `DESKTOP_INFRA_ORIGIN` 为审核过的完整来源，例如 `https://infra.example`，不要加末尾斜杠。设置 `MEDIA_DESKTOP_COOKIEBRIDGE_DIR` 为对应来源的 [CookieBridge 桌面构建](../../gitee/media_crawler/MediaCrawlerPro-CookieBridge/desktop/README.md)绝对路径，`MEDIA_DESKTOP_COOKIEBRIDGE_SHA256` 使用该可信构建发布的摘要。可用 `MEDIA_DESKTOP_CHROMIUM` 指定浏览器。首次验证请用独立的 `MEDIA_DESKTOP_DATA_DIR`。

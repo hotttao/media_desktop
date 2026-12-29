@@ -112,6 +112,11 @@ impl App {
                 Some(p) if p.extensions.cookie_bridge && p.phase == Phase::Running => {
                     "已登录 Infra，请重启该浏览器以连接 CookieBridge。"
                 }
+                Some(p)
+                    if p.extensions.cookie_bridge && p.proxy != profile_client::Proxy::Direct =>
+                {
+                    "已登录 Infra，请先打开站点核对代理，再从拼图菜单打开 CookieBridge。"
+                }
                 Some(p) if p.extensions.cookie_bridge => {
                     "已登录 Infra，点「查看扩展」启动 CookieBridge。"
                 }

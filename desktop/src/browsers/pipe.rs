@@ -151,8 +151,9 @@ impl Chrome {
         infra: Option<&crate::infra::Platform>,
         service: &profile_service::ProfileService,
     ) -> io::Result<Self> {
-        let source = env::var_os("MEDIA_DESKTOP_COOKIEBRIDGE_DIR")
-            .map(std::path::PathBuf::from)
+        let source = infra
+            .and_then(|platform| platform.bridge_dir.clone())
+            .or_else(|| env::var_os("MEDIA_DESKTOP_COOKIEBRIDGE_DIR").map(std::path::PathBuf::from))
             .or_else(|| Some(env::current_exe().ok()?.parent()?.join("cookiebridge")));
         Self::launch_with_source(
             dir,

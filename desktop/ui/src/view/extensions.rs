@@ -205,10 +205,10 @@ impl App {
             let hint = if failed {
                 "CookieBridge 未加载。请检查 Chromium、插件目录、包摘要和平台地址。"
             } else {
-                if self.infra.is_some() {
-                    "点「查看扩展」启动，在拼图菜单打开 CookieBridge 并核对配对码。"
-                } else {
-                    "点「扩展程序 → CookieBridge · Crawler」选择登录站点。未配置 Infra。"
+                match (&self.infra, &self.platform.username) {
+                    (None, _) => "当前使用离线扩展。请配置 Infra 后重新启动工作台。",
+                    (_, None) => "请先点右上角「登录 Infra」，再重新打开该浏览器。",
+                    _ => "在浏览器的拼图菜单中打开 CookieBridge，核对配对码后在桌面确认。",
                 }
             };
             info = info.push(text(hint).size(13).color(if failed { RED } else { MUTED }));

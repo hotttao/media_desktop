@@ -17,6 +17,11 @@ pub fn run(
     accounts: Option<account_client::Client>,
     infra: Option<infra_view::Client>,
 ) -> iced::Result {
+    let title = if infra.is_some() {
+        "Media Desktop · Infra"
+    } else {
+        "Media Desktop"
+    };
     iced::application(
         move || {
             let (mut app, task) = App::start(
@@ -34,7 +39,7 @@ pub fn run(
         App::update,
         App::view,
     )
-    .title("Media Desktop")
+    .title(title)
     .subscription(App::subscription)
     .theme(Theme::Light)
     .default_font(FONT)

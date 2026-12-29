@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::{
     env, fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::AtomicBool,
     thread::JoinHandle,
@@ -22,6 +22,42 @@ pub struct Platform {
     pub controller: Controller,
     pub origin: String,
     pub checksum: String,
+    pub bridge_dir: Option<PathBuf>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstalledInfra {
+    origin: String,
+    cookiebridge_dir: PathBuf,
+    cookiebridge_sha256: String,
+}
+
+impl InstalledInfra {
+    // The data root is private. Only an explicit installation can opt in.
+    // Never trust an origin or digest supplied by the extension itself.
+    fn read(root: &Path) -> io::Result<Option<Self>> {
+        let path = root.join("infra.json");
+        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid infra.json");
+        match path.symlink_metadata() {
+            Ok(m) if m.is_file() && m.len() <= 16384 => {}
+            Ok(_) => return Err(invalid()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        }
+        let pin: Self = serde_json::from_slice(&fs::read(path)?).map_err(|_| invalid())?;
+        if !valid_origin(&pin.origin)
+            || !pin.cookiebridge_dir.is_absolute()
+            || pin.cookiebridge_sha256.len() != 64
+            || !pin
+                .cookiebridge_sha256
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        {
+            return Err(invalid());
+        }
+        Ok(Some(pin))
+    }
 }
 
 pub struct Runtime {
@@ -52,15 +88,27 @@ fn uuid_file(path: &Path) -> io::Result<String> {
 
 impl Runtime {
     pub fn start(root: &Path) -> io::Result<Option<Self>> {
-        let Some(origin) = env::var_os("DESKTOP_INFRA_ORIGIN") else {
-            return Ok(None);
-        };
-        let origin = origin
-            .into_string()
-            .ok()
-            .filter(|s| valid_origin(s))
-            .ok_or_else(|| io::Error::other("invalid DESKTOP_INFRA_ORIGIN"))?;
-        let checksum = env::var("MEDIA_DESKTOP_COOKIEBRIDGE_SHA256").unwrap_or_default();
+        let (origin, checksum, bridge_dir) =
+            if let Some(origin) = env::var_os("DESKTOP_INFRA_ORIGIN") {
+                let origin = origin
+                    .into_string()
+                    .ok()
+                    .filter(|s| valid_origin(s))
+                    .ok_or_else(|| io::Error::other("invalid DESKTOP_INFRA_ORIGIN"))?;
+                (
+                    origin,
+                    env::var("MEDIA_DESKTOP_COOKIEBRIDGE_SHA256").unwrap_or_default(),
+                    None,
+                )
+            } else if let Some(pin) = InstalledInfra::read(root)? {
+                (
+                    pin.origin,
+                    pin.cookiebridge_sha256,
+                    Some(pin.cookiebridge_dir),
+                )
+            } else {
+                return Ok(None);
+            };
         let installation = uuid_file(&root.join("infra-installation"))?;
         let (controller, handle) = Controller::start(
             origin.clone(),
@@ -74,6 +122,7 @@ impl Runtime {
                 controller,
                 origin,
                 checksum,
+                bridge_dir,
             }),
             handle,
         }))
@@ -300,6 +349,33 @@ impl Identity for Api {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_infra_requires_a_complete_trusted_pin() -> crate::AppResult {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("infra.json");
+        assert!(InstalledInfra::read(root.path())?.is_none());
+        let settings = json!({
+            "origin": LOCAL_GATEWAY, "cookiebridge_dir": root.path().join("cookiebridge"),
+            "cookiebridge_sha256": "a".repeat(64),
+        });
+        fs::write(&path, settings.to_string())?;
+        let pin = InstalledInfra::read(root.path())?.ok_or("missing settings")?;
+        assert_eq!(pin.origin, LOCAL_GATEWAY);
+        assert_eq!(pin.cookiebridge_dir, root.path().join("cookiebridge"));
+        for (key, value) in [
+            ("origin", "http://localhost:18000"),
+            ("cookiebridge_dir", "relative/path"),
+            ("cookiebridge_sha256", "unspecified"),
+            ("token", "unexpected"),
+        ] {
+            let mut bad = settings.clone();
+            bad[key] = json!(value);
+            fs::write(&path, bad.to_string())?;
+            assert!(InstalledInfra::read(root.path()).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn origin_and_installation_are_pinned_to_one_private_root() -> io::Result<()> {
