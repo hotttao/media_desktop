@@ -33,7 +33,7 @@
 3. 填入标题和提示词，点「保存草稿」。草稿随当前浏览器资料保存在本机，重启后仍在。点「复制」再粘贴到创作网页，提交由本人操作。点「清空」可删除草稿。
 4. 停用前先关闭这份浏览器，在工作台「浏览器设置 → 扩展」修改开关。关闭侧栏不会删除草稿，也不改变其他浏览器的设置。
 
-**原有系统 Chrome 资料保留。** 原来用 Google Chrome 登录的配置继续使用原来的资料，无法自动加载时可继续普通浏览。需要扩展时，新建一份 Chromium 配置并自行登录。不要让两个内核共用同一资料目录。历史上显式指定的 `MEDIA_DESKTOP_CHROME` 仍表示系统 Chrome，若要在新配置中优先选择 Chromium，请同时指定 `MEDIA_DESKTOP_CHROMIUM`。
+**原有系统 Chrome 资料保留。** 原来用 Google Chrome 登录的配置继续使用原来的资料。打开扩展开关只保存偏好。工作台会提示「系统 Chrome 无法自动加载」，可在首页点「按此设置新建」，确认名称、代理、网站和扩展开关后创建独立配置。新浏览器需要自行登录网站和配对。不要让两个内核共用同一资料目录。历史上显式指定的 `MEDIA_DESKTOP_CHROME` 仍表示系统 Chrome，若要在新配置中优先选择 Chromium，请同时指定 `MEDIA_DESKTOP_CHROMIUM`。
 
 **CookieBridge 是独立的外部插件。** 给需要的浏览器单独打开它。工作台在「快捷访问」提供已勾选的网站入口，授权流程和后续直连 `media_infra` 由原插件负责。[原工程的独立桌面构建](../../gitee/media_crawler/MediaCrawlerPro-CookieBridge/desktop/README.md)提供站点登录入口和可选的 Infra 个人连接。不随桌面仓库分发。把该构建放在可执行文件旁的 `cookiebridge/`，也可将 `MEDIA_DESKTOP_COOKIEBRIDGE_DIR` 设为含 `manifest.json` 的可信构建目录绝对路径。显式配置优先。现有 1.2.0 使用旧本机服务和广泛会话权限，不能通过此版检查。缺包时侧栏仍可使用。启动核验结果与网站是否登录、平台是否授权各自独立。
 

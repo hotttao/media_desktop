@@ -1,6 +1,6 @@
 use super::*;
 use iced::widget::{column, toggler};
-use profile_client::{ExtensionState, Extensions};
+use profile_client::{BrowserEngine, ExtensionState, Extensions};
 
 pub(super) fn selection(options: Extensions) -> &'static str {
     match (options.side_panel, options.cookie_bridge) {
@@ -85,7 +85,19 @@ pub(super) fn fields(options: Extensions, editable: bool) -> Element<'static, Ac
     .into()
 }
 
-fn status(state: ExtensionState, phase: Phase) -> (&'static str, Color) {
+pub(super) fn incompatible(engine: BrowserEngine, options: Extensions) -> bool {
+    engine == BrowserEngine::Chrome && (options.side_panel || options.cookie_bridge)
+}
+
+fn status(
+    engine: BrowserEngine,
+    options: Extensions,
+    state: ExtensionState,
+    phase: Phase,
+) -> (&'static str, Color) {
+    if incompatible(engine, options) {
+        return ("不支持自动加载", RED);
+    }
     match state {
         ExtensionState::Off => ("已关闭", MUTED),
         ExtensionState::Pending if phase == Phase::Stopped => ("下次启动生效", ACCENT),
@@ -99,11 +111,34 @@ fn status(state: ExtensionState, phase: Phase) -> (&'static str, Color) {
     }
 }
 
+pub(super) fn chrome_notice(p: &Profile) -> Ui<'static> {
+    let title = format!("系统 Chrome 无法自动加载 {}", selection(p.extensions));
+    let detail = column![
+        text(title).size(14).font(MEDIUM).color(INK),
+        text("可沿用代理、网站和扩展设置新建受管浏览器。原登录保留，新浏览器需重新登录。")
+            .size(13)
+            .color(MUTED)
+    ]
+    .width(Fill)
+    .spacing(5);
+    let action = control(
+        "按此设置新建",
+        Some(profile_action(Action::NewFromChrome(p.profile_id.clone()))),
+        GREEN,
+        false,
+    );
+    container(row![detail, action].spacing(12).align_y(Center))
+        .width(Fill)
+        .padding([12, 16])
+        .style(|_| panel(color!(0xfff7e8), 10.))
+        .into()
+}
+
 impl App {
     pub(super) fn extension_settings(&self, p: &Profile) -> Ui<'static> {
         let options = p.extensions;
         let can_edit = p.phase == Phase::Stopped && !self.profiles.in_flight(&p.profile_id);
-        let (label, tone) = status(p.extension_state, p.phase);
+        let (label, tone) = status(p.engine, options, p.extension_state, p.phase);
         let enabled = options.side_panel || options.cookie_bridge;
         let mut header = row![
             glyph(Glyph::Extensions, 19, color!(0x616963)),
@@ -139,7 +174,7 @@ impl App {
                 edit,
                 container(
                     row![
-                        text(if p.engine == profile_client::BrowserEngine::Chrome {
+                        text(if p.engine == BrowserEngine::Chrome {
                             "系统 Chrome 无法自动加载，旧登录资料将保留"
                         } else {
                             "侧边栏和 Crawler 均未开启"
@@ -174,10 +209,14 @@ impl App {
                         ACCENT,
                         false
                     ),
-                    text("在浏览器右上角的拼图菜单中可固定图标")
-                        .size(13)
-                        .color(MUTED)
-                        .width(Fill)
+                    text(if p.engine == BrowserEngine::Chrome {
+                        "仅查看 Chrome 已安装的扩展。需要自动加载请在上方按此设置新建。"
+                    } else {
+                        "在浏览器右上角的拼图菜单中可固定图标"
+                    })
+                    .size(13)
+                    .color(MUTED)
+                    .width(Fill)
                 ]
                 .align_y(Center)
                 .spacing(12),
@@ -188,6 +227,10 @@ impl App {
                     .size(13)
                     .color(MUTED),
             );
+        }
+        let inset = iced::Padding::default().left(49).right(18).bottom(16);
+        if incompatible(p.engine, options) {
+            return column![edit, container(info).padding(inset)].into();
         }
         if options.side_panel {
             let failed = matches!(
@@ -223,9 +266,7 @@ impl App {
                 | ExtensionState::SidePanelOnly
                 | ExtensionState::CookieBridgeOnly
         ) {
-            if state == ExtensionState::Unavailable
-                || p.engine == profile_client::BrowserEngine::Chrome
-            {
+            if state == ExtensionState::Unavailable {
                 info = info.push(new_browser());
             }
             info = info.push(control(
@@ -235,7 +276,37 @@ impl App {
                 false,
             ));
         }
-        let inset = iced::Padding::default().left(49).right(18).bottom(16);
         column![edit, container(info).padding(inset)].into()
     }
+}
+
+#[test]
+fn chrome_never_promises_autoload_or_reports_a_package_error() {
+    for (phase, state) in [
+        (Phase::Stopped, ExtensionState::Pending),
+        (Phase::Running, ExtensionState::Unavailable),
+    ] {
+        for (side_panel, cookie_bridge) in [(true, false), (false, true), (true, true)] {
+            let options = Extensions {
+                side_panel,
+                cookie_bridge,
+            };
+            assert_eq!(
+                status(BrowserEngine::Chrome, options, state, phase).0,
+                "不支持自动加载"
+            );
+            assert!(!incompatible(BrowserEngine::Chromium, options));
+            assert!(!incompatible(BrowserEngine::Unknown, options));
+        }
+    }
+    assert_eq!(
+        status(
+            BrowserEngine::Chrome,
+            Extensions::default(),
+            ExtensionState::Off,
+            Phase::Stopped
+        )
+        .0,
+        "已关闭"
+    );
 }

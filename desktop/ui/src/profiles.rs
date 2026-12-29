@@ -67,6 +67,7 @@ pub(super) enum Action {
     Outcome(String, u64, Result<Profile, ClientError>),
     New,
     NewExtensions,
+    NewFromChrome(String),
     Edit(String),
     ManageSites(String),
     SitesTab(bool),
@@ -395,6 +396,7 @@ impl Profiles {
             }
             Action::New
             | Action::NewExtensions
+            | Action::NewFromChrome(_)
             | Action::Edit(_)
             | Action::ManageSites(_)
             | Action::Retire(_)
@@ -417,6 +419,30 @@ impl Profiles {
                             } else {
                                 Mode::Edit(item.revision)
                             },
+                            issue: None,
+                        })
+                    }
+                    Action::NewFromChrome(id) => {
+                        let p = self.find(id).filter(|p| {
+                            p.engine == profile_client::BrowserEngine::Chrome
+                                && (p.extensions.cookie_bridge || p.extensions.side_panel)
+                        })?;
+                        // Carry only settings into a fresh draft. Never reuse the data directory.
+                        let suffix = " · Chromium";
+                        let mut name: String = p
+                            .display_name
+                            .chars()
+                            .take(80 - suffix.chars().count())
+                            .collect();
+                        name.push_str(suffix);
+                        Some(Form {
+                            id: new_id(),
+                            name,
+                            proxy: p.proxy.clone(),
+                            extensions: p.extensions,
+                            shortcuts: p.shortcuts.clone(),
+                            sites_tab: false,
+                            mode: Mode::Create,
                             issue: None,
                         })
                     }

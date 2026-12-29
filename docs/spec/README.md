@@ -8,7 +8,7 @@
 | [站点身份](0001_desktop/0002_site_account.md) | 2026-12-27 | 2026-12-27 | 人工确认身份、重启复查、切号拦截、解除绑定 |
 | [本机执行与交付](0001_desktop/0003_local_worker.md) | 2026-12-27 | 2026-12-27 | 本地替身及 Catalog 图片联调边界，真实站点接单条件另列 |
 | [桌面工作台布局](0001_desktop/0004_workspace.md) | 2026-12-27 | 2026-12-29 | 导航、浏览器切换与按需显示的站点入口 |
-| [浏览器操作、跨平台扩展与内嵌评审](0001_desktop/0005_embedded-browser.md) | 2026-12-27 | 2026-12-27 | 侧栏与独立插件加载已在 Linux 验收，[CookieBridge 按浏览器启用](0001_desktop/0005_embedded-browser.md#cookiebridge) |
+| [浏览器操作、跨平台扩展与内嵌评审](0001_desktop/0005_embedded-browser.md) | 2026-12-27 | 2026-12-30 | 系统 Chrome 提示与按原设置新建，侧栏与独立插件加载已在 Linux 验收，[CookieBridge 按浏览器启用](0001_desktop/0005_embedded-browser.md#cookiebridge) |
 | [Clash 节点刷新](0001_desktop/0006_proxy-refresh.md) | 2026-12-27 | 2026-12-27 | [本机发现、定时更新订阅与独立出口](../review/desktop/proxy-refresh/README.md) |
 | [Muse 多图视频](0001_desktop/0007_muse-video.md) | 2026-12-27 | 2026-12-27 | 多张参考图加提示词，在 Muse 生成一条视频 |
 | [Infra 登录和配对](0001_desktop/0008_infra.md) | 2026-12-29 | 2026-12-29 | 登录、首次确认、自动重连及注销 |

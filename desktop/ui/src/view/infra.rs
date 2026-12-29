@@ -51,6 +51,12 @@ impl App {
             bar = bar
                 .push(title("请在系统浏览器中完成 Infra 授权".into()))
                 .push(note("3 分钟内有效".into()));
+        } else if self
+            .current()
+            .is_some_and(|p| p.engine == profile_client::BrowserEngine::Chrome)
+        {
+            // A system Chrome profile cannot start the bridge. Keep any actual platform error.
+            bar = bar.push(title(state.notice?.into()));
         } else if let Some((p, connection)) = self
             .current()
             .filter(|p| p.extensions.cookie_bridge && p.phase == Phase::Running)

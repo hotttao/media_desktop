@@ -215,6 +215,13 @@ impl Profiles {
         } else {
             let editable = !self.busy() && form.editable();
             body = body.push(shortcuts::tabs(form, editable));
+            if self
+                .find(&form.id)
+                .is_some_and(|p| p.engine == profile_client::BrowserEngine::Chrome)
+            {
+                body = body.push(text("此配置使用系统 Chrome，只能保存扩展偏好。启用后请回首页点「按此设置新建」，在受管 Chromium 中使用扩展。")
+                    .size(13).color(RED));
+            }
             body = if form.sites_tab {
                 body.push(shortcuts::choices(form, editable))
             } else {

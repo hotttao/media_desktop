@@ -4,6 +4,12 @@
 
 2026-12-27 在 Linux X11 虚拟显示器上运行 Iced 客户端。使用隔离的 SQLite 和真实 Chrome，站点指向本机 HTTPS 测试页。图片里的浏览器名称、代理和身份都是测试数据。
 
+## 系统 Chrome 与受管 Chromium
+
+2026-12-30 在 Linux 虚拟屏幕上使用两份临时配置。两边都开启 CookieBridge。系统 Chrome 配置显示自动加载限制。点击「按此设置新建」后，独立草稿继承了直连和 CookieBridge 开关，取消后原配置不变。使用受管 Chromium 156 打开扩展页，工作台验证已安装的 CookieBridge 0.2.0 包后显示「启动时已加载」。未登录 Infra、配对或访问真实网站。
+
+[系统 Chrome 的提示](system-chrome.png) · [受管 Chromium 加载结果](chromium-bridge.png)
+
 ## 按浏览器选择网站
 
 使用版本 3 的临时数据库、两个虚构配置和 Linux X11 虚拟屏幕，打开指向 `127.0.0.1:18000` 的工作台。没有登录平台或访问真实网站。通过真实窗口操作，验证升级和保存结果。

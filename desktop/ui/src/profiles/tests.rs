@@ -840,3 +840,27 @@ fn running_profiles_do_not_open_the_site_editor() {
     local(&mut state, Action::ManageSites("a".into()));
     assert!(state.form.is_none());
 }
+
+#[test]
+fn chrome_can_prepare_a_separate_draft_without_copying_identity() {
+    let mut p = item("a", &"好".repeat(80), 3);
+    p.engine = profile_client::BrowserEngine::Chrome;
+    p.extensions.cookie_bridge = true;
+    p.shortcuts = ["zhihu".to_owned()].into();
+    p.proxy = Proxy::Clash("demo".into());
+    p.phase = Phase::Running;
+    p.session_id = Some(new_id());
+    let mut state = loaded(vec![p.clone()]);
+    local(&mut state, Action::NewFromChrome("unknown".into()));
+    assert!(state.form.is_none());
+    local(&mut state, Action::NewFromChrome(p.profile_id.clone()));
+    let f = draft(&state);
+    assert!(f.valid_name() && f.name.ends_with(" · Chromium"));
+    assert_ne!(f.id, p.profile_id);
+    assert_eq!(f.mode, Mode::Create);
+    assert_eq!(f.proxy, p.proxy);
+    assert_eq!(f.shortcuts, p.shortcuts);
+    assert_eq!(f.extensions, p.extensions);
+    local(&mut state, Action::Cancel);
+    assert_eq!(state.items, [p]);
+}

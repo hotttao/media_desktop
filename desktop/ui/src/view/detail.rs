@@ -177,6 +177,12 @@ impl App {
             });
         }
         let mut all = column![header].width(Fill);
+        if self.workspace.page == Page::Browser && extensions::incompatible(p.engine, p.extensions)
+        {
+            all = all
+                .push(Space::new().height(15))
+                .push(extensions::chrome_notice(p));
+        }
         if let Some(err) = &profiles.list_error {
             all = all.push(Space::new().height(14)).push(note(
                 format!("刷新失败，仍显示上次的列表。{}", error_text(err)),
@@ -710,7 +716,7 @@ impl App {
             block(Glyph::Shield,"核对账号","在「站点账号」中识别并确认绑定。无法确认身份时仍可手动使用。解除绑定不会退出网站。"),
             block(Glyph::Extensions,"使用扩展","关闭浏览器后，在「浏览器设置」中点「扩展」，可分别启用侧边栏和 CookieBridge。打开站点后，点浏览器工具栏的 Media Desktop 图标。若工具栏没有图标，请在扩展菜单中查找。"),
             block(Glyph::Extensions,"CookieBridge","点「新建扩展浏览器」，创建后点「查看扩展」。如已配置 Infra，请先登录，再在拼图菜单中打开 CookieBridge，并核对配对码。确认后该浏览器可自动重连。"),
-            block(Glyph::Panel,"扩展未加载","自动加载需要受管 Chromium。将 MEDIA_DESKTOP_CHROMIUM 设为可执行文件的绝对路径，重启工作台。原有 Chrome 资料会保留，请新建浏览器并重新登录。"),
+            block(Glyph::Panel,"扩展未加载","系统 Chrome 无法自动加载扩展。请先安装受管 Chromium，再点「按此设置新建」。也可指定 MEDIA_DESKTOP_CHROMIUM 后重启工作台。新浏览器需要重新登录网站。"),
             block(Glyph::Power,"关闭与退役","关闭浏览器将关闭它的所有标签页。退役前请先解除绑定。退役后会保留磁盘资料，该配置无法再次启用。"),
             control("返回浏览器",Some(Message::Navigate(Page::Browser)),ACCENT,true)
         ].spacing(28).into())
