@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "desktop",
     "desktop/ui",
+    "desktop/biz/shared/infra",
     "desktop/biz/handler/health",
     "desktop/biz/service/health",
     "desktop/biz/shared/client/health",
@@ -40,6 +41,8 @@ volo-gen = { path = "internal/volo_gen" }
 health-service = { path = "desktop/biz/service/health" }
 health-handler = { path = "desktop/biz/handler/health" }
 desktop-ui = { path = "desktop/ui" }
+infra-view = { path = "desktop/biz/shared/infra" }
+url = "2.5.9"
 health-client = { path = "desktop/biz/shared/client/health" }
 profile-domain = { path = "desktop/biz/domain/browser_profile" }
 profile-service = { path = "desktop/biz/service/browser_profile" }

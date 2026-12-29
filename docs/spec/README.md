@@ -11,6 +11,7 @@
 | [浏览器操作、跨平台扩展与内嵌评审](0001_desktop/0005_embedded-browser.md) | 2026-12-27 | 2026-12-27 | 侧栏与独立插件加载已在 Linux 验收，[CookieBridge 按浏览器启用](0001_desktop/0005_embedded-browser.md#cookiebridge) |
 | [Clash 节点刷新](0001_desktop/0006_proxy-refresh.md) | 2026-12-27 | 2026-12-27 | [本机发现、定时更新订阅与独立出口](../review/desktop/proxy-refresh/README.md) |
 | [Muse 多图视频](0001_desktop/0007_muse-video.md) | 2026-12-27 | 2026-12-27 | 多张参考图加提示词，在 Muse 生成一条视频 |
+| [Infra 登录和配对](0001_desktop/0008_infra.md) | 2026-12-29 | 2026-12-29 | 登录、首次确认、自动重连及注销 |
 
 [开发计划与验收点](../plan/0001_desktop/0001_browser_worker.md)
 

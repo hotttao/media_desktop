@@ -669,7 +669,7 @@ impl App {
             block(Glyph::Panel,"多图生成视频","在受管 Chromium 打开 Muse 空白对话，点击 Media Desktop 扩展，选择「Muse 视频」。按顺序添加多张参考图并描述动作，点「上传并填入 Muse」。核对附件和用量后在网页发送。"),
             block(Glyph::Shield,"核对账号","在「站点账号」中识别并确认绑定。无法确认身份时仍可手动使用。解除绑定不会退出网站。"),
             block(Glyph::Extensions,"使用扩展","关闭浏览器后，在「浏览器设置」中点「扩展」，可分别启用侧边栏和 CookieBridge。打开站点后，点浏览器工具栏的 Media Desktop 图标。若工具栏没有图标，请在扩展菜单中查找。"),
-            block(Glyph::Extensions,"CookieBridge","点「新建扩展浏览器」，创建后点「查看扩展」。CookieBridge · Crawler 可打开七个站点，尚未接入平台。独立构建可放在程序旁的 cookiebridge 目录。"),
+            block(Glyph::Extensions,"CookieBridge","点「新建扩展浏览器」，创建后点「查看扩展」。如已配置 Infra，请先登录，再在拼图菜单中打开 CookieBridge，并核对配对码。确认后该浏览器可自动重连。"),
             block(Glyph::Panel,"扩展未加载","自动加载需要受管 Chromium。将 MEDIA_DESKTOP_CHROMIUM 设为可执行文件的绝对路径，重启工作台。原有 Chrome 资料会保留，请新建浏览器并重新登录。"),
             block(Glyph::Power,"关闭与退役","关闭浏览器将关闭它的所有标签页。退役前请先解除绑定。退役后会保留磁盘资料，该配置无法再次启用。"),
             control("返回浏览器",Some(Message::Navigate(Page::Browser)),ACCENT,true)

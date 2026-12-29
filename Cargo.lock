@@ -312,6 +312,7 @@ checksum = "36f64beae40a84da1b4b26ff2761a5b895c12adc41dc25aaee1c4f2bbfe97a6e"
 name = "browser-lifecycle"
 version = "0.1.0"
 dependencies = [
+ "infra-view",
  "profile-domain",
  "profile-service",
  "uuid",
@@ -738,6 +739,7 @@ dependencies = [
  "account-client",
  "health-client",
  "iced",
+ "infra-view",
  "profile-client",
 ]
 
@@ -1926,6 +1928,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "infra-view"
+version = "0.1.0"
+
+[[package]]
 name = "integer-encoding"
 version = "4.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2274,6 +2280,7 @@ dependencies = [
  "health-client",
  "health-handler",
  "image",
+ "infra-view",
  "profile-client",
  "profile-handler",
  "profile-repo",
@@ -2284,6 +2291,7 @@ dependencies = [
  "serde_yaml",
  "tempfile",
  "tokio",
+ "url",
  "uuid",
 ]
 

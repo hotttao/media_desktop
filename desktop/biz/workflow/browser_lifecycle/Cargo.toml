@@ -11,3 +11,4 @@ workspace = true
 profile-domain.workspace = true
 profile-service.workspace = true
 uuid.workspace = true
+infra-view.workspace = true

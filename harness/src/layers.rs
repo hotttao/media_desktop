@@ -80,6 +80,7 @@ impl Layer {
                     | "chrono"
                     | "uuid"
                     | "image"
+                    | "url"
             ),
             Ui => name == "iced",
             Client | Workflow if name == "uuid" => true,
@@ -116,7 +117,7 @@ mod tests {
         assert!(!Service.allows_external("uuid", None));
         assert!(Entry.allows_external("ring", None));
         assert!(!Domain.allows_external("ring", None));
-        for name in ["base64", "chrono", "uuid", "image", "serde_yaml"] {
+        for name in ["base64", "chrono", "uuid", "image", "serde_yaml", "url"] {
             assert!(Entry.allows_external(name, None));
             assert!(!Ui.allows_external(name, None));
         }

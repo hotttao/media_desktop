@@ -1,6 +1,7 @@
 //! Persist admission before starting any browser work. The local gate serializes
 //! side effects, while the driver retains a cross-process claim for the session.
 
+pub mod infra;
 use profile_domain::validate_id;
 use profile_service::{Error, ErrorKind, Phase, Profile, ProfileService};
 use std::{

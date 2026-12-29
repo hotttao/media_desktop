@@ -2,6 +2,7 @@ mod accounts;
 mod art;
 mod detail;
 mod extensions;
+mod infra;
 mod shell;
 use crate::workspace::Page;
 use art::{Glyph, glyph, logo, portrait, site_icon};

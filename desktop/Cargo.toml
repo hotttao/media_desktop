@@ -29,6 +29,8 @@ base64.workspace = true
 chrono.workspace = true
 uuid.workspace = true
 image.workspace = true
+url.workspace = true
+infra-view.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

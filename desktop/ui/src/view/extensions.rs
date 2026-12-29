@@ -73,7 +73,7 @@ pub(super) fn fields(options: Extensions, editable: bool) -> Element<'static, Ac
         ]
         .align_y(Center),
         container(controls).width(Fill).style(card),
-        text("仅受管 Chromium 可自动加载。Crawler 暂不连接平台。")
+        text("仅受管 Chromium 可自动加载。配对不会授予网站访问权限。")
             .size(13)
             .color(MUTED),
     ]
@@ -203,9 +203,13 @@ impl App {
                 ExtensionState::Unavailable | ExtensionState::SidePanelOnly
             );
             let hint = if failed {
-                "CookieBridge 未加载。请检查 Chromium 和插件目录，旧版本 1.2.0 不兼容。"
+                "CookieBridge 未加载。请检查 Chromium、插件目录、包摘要和平台地址。"
             } else {
-                "点「扩展程序 → CookieBridge · Crawler」选择登录站点。平台尚未接入。"
+                if self.infra.is_some() {
+                    "点「查看扩展」启动，在拼图菜单打开 CookieBridge 并核对配对码。"
+                } else {
+                    "点「扩展程序 → CookieBridge · Crawler」选择登录站点。未配置 Infra。"
+                }
             };
             info = info.push(text(hint).size(13).color(if failed { RED } else { MUTED }));
         }

@@ -112,7 +112,66 @@ impl Budget {
     }
 }
 
-pub(super) fn prepare(parent: &Path, source: Option<&Path>) -> io::Result<Package> {
+fn checksum(dir: &Path) -> io::Result<String> {
+    fn collect(
+        base: &Path,
+        dir: &Path,
+        items: &mut Vec<(String, ring::digest::Digest)>,
+    ) -> io::Result<()> {
+        for item in fs::read_dir(dir)? {
+            let path = item?.path();
+            if path.is_dir() {
+                collect(base, &path, items)?;
+            } else {
+                let name = path
+                    .strip_prefix(base)
+                    .map_err(|_| invalid())?
+                    .to_str()
+                    .ok_or_else(invalid)?
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                items.push((name, digest(&SHA256, &fs::read(path)?)));
+            }
+        }
+        Ok(())
+    }
+    let mut items = Vec::new();
+    collect(dir, dir, &mut items)?;
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut hash = ring::digest::Context::new(&SHA256);
+    for (path, content) in items {
+        hash.update(path.as_bytes());
+        hash.update(&[0]);
+        hash.update(content.as_ref());
+    }
+    Ok(hash
+        .finish()
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+fn pin(dir: &Path, manifest: &Value, origin: &str, expected: &str) -> io::Result<()> {
+    if expected.len() != 64 || checksum(dir)? != expected {
+        return Err(invalid());
+    }
+    let config: Value = serde_json::from_slice(&fs::read(dir.join("bridge-config.json"))?)?;
+    let host = url::Url::parse(origin).map_err(|_| invalid())?;
+    let pattern = format!("https://{}/*", host.host_str().ok_or_else(invalid)?);
+    if config != json!({"origin":origin})
+        || manifest["host_permissions"] != json!([pattern])
+        || !list(manifest, "optional_host_permissions")?.is_empty()
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+pub(super) fn prepare(
+    parent: &Path,
+    source: Option<&Path>,
+    registration: Option<Registration<'_>>,
+) -> io::Result<Package> {
     let source = source.filter(|p| p.is_absolute()).ok_or_else(invalid)?;
     // Check the manifest before copying anything from the configured directory.
     let incoming = source.join("manifest.json");
@@ -140,6 +199,15 @@ pub(super) fn prepare(parent: &Path, source: Option<&Path>) -> io::Result<Packag
     if manifest != reviewed {
         return Err(invalid());
     }
+    let launch_path = dir.path().join("bridge-launch.json");
+    if launch_path.try_exists()? {
+        return Err(invalid());
+    }
+    if let Some((infra, _)) = registration {
+        pin(dir.path(), &manifest, &infra.origin, &infra.checksum)?;
+    } else if dir.path().join("bridge-config.json").try_exists()? {
+        return Err(invalid());
+    }
     if manifest.get("key").is_none() {
         manifest["key"] = json!(FALLBACK_KEY.trim());
     }
@@ -163,7 +231,21 @@ pub(super) fn prepare(parent: &Path, source: Option<&Path>) -> io::Result<Packag
     use std::io::Write;
     let mut probe = fs::File::create_new(dir.path().join(PROBE))?;
     write!(probe, "<!doctype html><title>{nonce}</title>")?;
+    let mut launch = None;
+    if let Some((infra, profile)) = registration
+        && let Some(owner) = infra.check_owner(parent, true)?
+        && let Some(run) = profile.session_id.as_deref()
+        && let Some(active) =
+            infra
+                .controller
+                .register(&profile.profile_id, &profile.display_name, run, &owner)
+    {
+        fs::File::create_new(launch_path)?
+            .write_all(&serde_json::to_vec(&json!({"launch_id":active.id}))?)?;
+        launch = Some(active);
+    }
     Ok(Package {
+        launch,
         dir,
         id,
         version,
@@ -209,9 +291,41 @@ fn rejects_legacy_access_and_conflicting_ids() -> crate::AppResult {
     ] {
         bad[key] = value;
         fs::write(&path, serde_json::to_vec(&bad)?)?;
-        assert!(prepare(parent.path(), Some(source.path())).is_err());
+        assert!(prepare(parent.path(), Some(source.path()), None).is_err());
         bad = good.clone();
     }
     assert_eq!(fs::read_dir(parent.path())?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn digest_covers_nested_files_and_checks_exact_origin() -> crate::AppResult {
+    let temp = fixture()?;
+    let dir = temp.path();
+    let manifest = json!({"host_permissions":["https://127.0.0.1/*"]});
+    let origin = "https://127.0.0.1:1234";
+    fs::write(
+        dir.join("bridge-config.json"),
+        json!({"origin":origin}).to_string(),
+    )?;
+    fs::create_dir(dir.join("js"))?;
+    fs::write(dir.join("js/worker.js"), "trusted")?;
+    let expected = checksum(dir)?;
+    pin(dir, &manifest, origin, &expected)?;
+    assert!(pin(dir, &manifest, "https://127.0.0.1:1235", &expected).is_err());
+    assert!(
+        pin(
+            dir,
+            &json!({"host_permissions":["https://evil.test/*"]}),
+            origin,
+            &expected
+        )
+        .is_err()
+    );
+    fs::write(dir.join("js/worker.js"), "modified")?;
+    assert!(pin(dir, &manifest, origin, &expected).is_err());
+    fs::write(dir.join("bridge-launch.json"), "{}")?;
+    let parent = tempfile::tempdir()?;
+    assert!(prepare(parent.path(), Some(dir), None).is_err());
     Ok(())
 }

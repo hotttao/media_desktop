@@ -38,6 +38,7 @@ struct Session {
 }
 
 pub struct Browsers {
+    pub(crate) infra: Option<Arc<crate::infra::Platform>>,
     root: PathBuf,
     nodes: Arc<Directory>,
     service: Arc<ProfileService>,
@@ -47,6 +48,7 @@ pub struct Browsers {
 impl Browsers {
     pub fn new(root: PathBuf, nodes: Arc<Directory>, service: Arc<ProfileService>) -> Self {
         Self {
+            infra: None,
             root,
             nodes,
             service,
@@ -105,6 +107,11 @@ impl BrowserDriver for Browsers {
         let claim = Claim::acquire(&self.root, &p.profile_id)?;
         if !claim.free() {
             return Err(ErrorKind::Precondition.into());
+        }
+        if let Some(infra) = &self.infra {
+            infra
+                .check_owner(&claim.dir, false)
+                .map_err(|_| ErrorKind::Precondition)?;
         }
         sessions.insert(
             p.profile_id.clone(),
@@ -181,7 +188,14 @@ impl BrowserDriver for Browsers {
         {
             return RunState::Stopped;
         }
-        match Chrome::launch(&session.claim.dir, proxy, site.url(), p) {
+        match Chrome::launch(
+            &session.claim.dir,
+            proxy,
+            site.url(),
+            p,
+            self.infra.as_deref(),
+            &self.service,
+        ) {
             Ok(mut chrome) => {
                 chrome.route = route;
                 // Chromium may replace an internal startup URL with its new-tab page.
@@ -210,6 +224,13 @@ impl BrowserDriver for Browsers {
         let Ok(mut slot) = session.browser.try_lock() else {
             return RunState::Busy;
         };
+        if self
+            .infra
+            .as_ref()
+            .is_some_and(|i| i.check_owner(&session.claim.dir, false).is_err())
+        {
+            return RunState::Busy;
+        }
         if let Some(chrome) = slot.as_mut()
             && let Some(site) = Site::from_key(key)
             && chrome.open(site)
@@ -262,6 +283,13 @@ impl SiteObserver for Browsers {
         let Ok(mut slot) = session.browser.try_lock() else {
             return Observation::Unknown;
         };
+        if self
+            .infra
+            .as_ref()
+            .is_some_and(|i| i.check_owner(&session.claim.dir, false).is_err())
+        {
+            return Observation::Unknown;
+        }
         slot.as_mut()
             .and_then(|chrome| site.observe(chrome))
             .unwrap_or(Observation::Unknown)

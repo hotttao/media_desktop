@@ -15,15 +15,21 @@ pub fn run(
     health_port: u16,
     management: Option<Client>,
     accounts: Option<account_client::Client>,
+    infra: Option<infra_view::Client>,
 ) -> iced::Result {
     iced::application(
         move || {
-            App::start(
+            let (mut app, task) = App::start(
                 health_port,
                 management.clone(),
                 Vec::new(),
                 accounts.clone(),
-            )
+            );
+            if let Some(client) = infra.clone() {
+                app.platform = client.snapshot();
+                app.infra = Some(client);
+            }
+            (app, task)
         },
         App::update,
         App::view,
@@ -50,6 +56,8 @@ const FONT: Font = Font::with_name(if cfg!(target_os = "windows") {
 });
 
 struct App {
+    infra: Option<infra_view::Client>,
+    platform: infra_view::Snapshot,
     port: u16,
     status: Status,
     management: Option<Client>,
@@ -66,6 +74,8 @@ enum Status {
 
 #[derive(Clone, Debug)]
 enum Message {
+    Infra(infra_view::Action),
+    PollInfra,
     Navigate(Page),
     Select(String),
     Search(String),
@@ -92,6 +102,8 @@ impl App {
         accounts: Option<account_client::Client>,
     ) -> (Self, Task<Message>) {
         let mut app = Self {
+            infra: None,
+            platform: Default::default(),
             port,
             status: Status::Checking,
             management,
@@ -120,7 +132,13 @@ impl App {
             Subscription::none()
         };
         use iced::keyboard::{self, Key, key::Named};
+        let infra = if self.infra.is_some() {
+            time::every(Duration::from_millis(500)).map(|_| Message::PollInfra)
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
+            infra,
             polling,
             nodes,
             window::resize_events().map(|(_, s)| Message::Resize(s.width)),
@@ -161,6 +179,19 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::PollInfra => {
+                if let Some(client) = &self.infra {
+                    self.platform = client.snapshot();
+                }
+            }
+            Message::Infra(action) => {
+                if let Some(client) = &self.infra {
+                    if matches!(action, infra_view::Action::Login) {
+                        self.platform.authorizing = true;
+                    }
+                    client.dispatch(action);
+                }
+            }
             Message::Resize(width) => self.workspace.compact = width < 890.,
             Message::Escape => {
                 if self.workspace.info {

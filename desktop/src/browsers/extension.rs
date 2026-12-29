@@ -79,7 +79,9 @@ fn extension_id(manifest: &Value) -> io::Result<String> {
         .collect())
 }
 
+type Registration<'a> = (&'a crate::infra::Platform, &'a profile_service::Profile);
 struct Package {
+    launch: Option<browser_lifecycle::infra::Launch>,
     dir: LaunchDir,
     id: String,
     version: String,
@@ -100,6 +102,7 @@ impl Bundle {
         choice: Extensions,
         supported: bool,
         source: Option<&Path>,
+        registration: Option<Registration<'_>>,
     ) -> Self {
         let can_load = supported && dir.to_str().is_some_and(|s| !s.contains(','));
         let panel = if can_load && choice.side_panel {
@@ -108,7 +111,7 @@ impl Bundle {
             None
         };
         let bridge = if can_load && choice.cookie_bridge {
-            bridge::prepare(dir, source).ok()
+            bridge::prepare(dir, source, registration).ok()
         } else {
             None
         };
@@ -129,9 +132,12 @@ impl Bundle {
         (!paths.is_empty()).then(|| format!("--load-extension={}", paths.join(",")))
     }
 
-    pub fn verify(&self, browser: &mut Chrome) -> ExtensionState {
+    pub fn verify(&mut self, browser: &mut Chrome) -> ExtensionState {
         let p = self.panel.as_ref().is_some_and(|p| p.verify(browser));
         let b = self.bridge.as_ref().is_some_and(|p| p.verify(browser));
+        if !b && let Some(package) = &mut self.bridge {
+            package.launch.take();
+        }
         self.state(p, b)
     }
 
@@ -161,6 +167,7 @@ impl Package {
         )?;
         Ok(Self {
             dir,
+            launch: None,
             nonce,
             id: ID.into(),
             version: VERSION.into(),
@@ -277,7 +284,7 @@ mod tests {
             cookie_bridge: true,
         };
         let make = |choice, supported| {
-            Bundle::prepare(tmp.path(), name, choice, supported, Some(src.path()))
+            Bundle::prepare(tmp.path(), name, choice, supported, Some(src.path()), None)
         };
         assert!(make(both, false).flag().is_none());
         assert!(make(Extensions::default(), true).flag().is_none());

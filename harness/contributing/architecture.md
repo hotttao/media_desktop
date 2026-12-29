@@ -25,7 +25,7 @@
 
 ## 检查范围
 
-- SQLite 驱动 `rusqlite` 仅允许在 DAL 引用。入口负责数据目录、JSON 节点目录和管理会话随机数，客户端生成配置 ID。工作流用 UUID 生成一次性运行身份和候选引用。入口用 ring 生成按站点区分的主体摘要。仅入口可用工作区已锁定的 serde_yaml 读取本机受信的 Clash Verge 配置及用户明确启用的当前 HTTPS 订阅。远程文档限制大小，只取节点数据。配置内容不得进入 RPC、日志、数据库或持久化节点目录。Catalog 入口用 base64、image、chrono 和 uuid 处理图片、租约及请求键。工作流的隔离恢复测试允许 serde、serde_json 和 tempfile。tempfile 仅用于入口、工作流和 DAL 的测试依赖。
+- SQLite 驱动 `rusqlite` 仅允许在 DAL 引用。入口负责数据目录、JSON 节点目录和管理会话随机数，客户端生成配置 ID。工作流用 UUID 生成一次性运行身份和候选引用。入口用 ring 生成按站点区分的主体摘要。仅入口可用工作区已锁定的 serde_yaml 读取本机受信的 Clash Verge 配置及用户明确启用的当前 HTTPS 订阅。远程文档限制大小，只取节点数据。配置内容不得进入 RPC、日志、数据库或持久化节点目录。Infra 授权入口用 url 编码查询参数和核对精确来源。Catalog 入口用 base64、image、chrono 和 uuid 处理图片、租约及请求键。工作流的隔离恢复测试允许 serde、serde_json 和 tempfile。tempfile 仅用于入口、工作流和 DAL 的测试依赖。
 
 - [依赖矩阵](../src/layers.rs)按清单路径区分工作区包，按真实包名限制外部依赖。Cargo metadata 同时列出改名、可选、特定平台、开发和构建依赖。未登记目录、工作区外的路径依赖、越层和同层依赖均失败。
 - [源码检查](../src/source.rs)解析各业务 crate 的 src。禁止用 `#[path]`、`include!` 或符号链接挪入其他层源码。入站和出站适配器不能通过 `pub use` 转出类型。新增对外类型应由本层定义。

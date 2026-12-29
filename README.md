@@ -27,9 +27,22 @@
 
 **原有系统 Chrome 资料保留。** 原来用 Google Chrome 登录的配置继续使用原来的资料，无法自动加载时可继续普通浏览。需要扩展时，新建一份 Chromium 配置并自行登录。不要让两个内核共用同一资料目录。历史上显式指定的 `MEDIA_DESKTOP_CHROME` 仍表示系统 Chrome，若要在新配置中优先选择 Chromium，请同时指定 `MEDIA_DESKTOP_CHROMIUM`。
 
-**CookieBridge 是独立的外部插件。** 给需要的浏览器单独打开它。工作台提供抖音、小红书登录入口，授权流程和后续直连 `media_infra` 由原插件负责。[原工程的独立桌面构建](../../gitee/media_crawler/MediaCrawlerPro-CookieBridge/desktop/README.md)提供七站登录入口，尚未接入平台。不随桌面仓库分发。把该构建放在可执行文件旁的 `cookiebridge/`，也可将 `MEDIA_DESKTOP_COOKIEBRIDGE_DIR` 设为含 `manifest.json` 的可信构建目录绝对路径。显式配置优先。现有 1.2.0 使用旧本机服务和广泛会话权限，不能通过此版检查。缺包时侧栏仍可使用。启动核验结果与网站是否登录、平台是否授权各自独立。
+**CookieBridge 是独立的外部插件。** 给需要的浏览器单独打开它。工作台提供抖音、小红书登录入口，授权流程和后续直连 `media_infra` 由原插件负责。[原工程的独立桌面构建](../../gitee/media_crawler/MediaCrawlerPro-CookieBridge/desktop/README.md)提供站点登录入口和可选的 Infra 个人连接。不随桌面仓库分发。把该构建放在可执行文件旁的 `cookiebridge/`，也可将 `MEDIA_DESKTOP_COOKIEBRIDGE_DIR` 设为含 `manifest.json` 的可信构建目录绝对路径。显式配置优先。现有 1.2.0 使用旧本机服务和广泛会话权限，不能通过此版检查。缺包时侧栏仍可使用。启动核验结果与网站是否登录、平台是否授权各自独立。
 
 [查看界面、兼容条件和实测范围](docs/review/desktop/extensions/README.md) · [桌面端规格](docs/spec/0001_desktop/0005_embedded-browser.md#cookiebridge)
+
+## 在桌面登录 Infra
+
+这是[可选的个人连接验证](docs/spec/0001_desktop/0008_infra.md)。默认使用本机模式。平台模式需要可用的系统浏览器、系统 curl、支持解压扩展的 Chromium 和已启用桌面授权的 HTTPS 服务。
+
+1. 关闭桌面工作台。设置 `DESKTOP_INFRA_ORIGIN` 为审核过的完整 HTTPS 来源，例如 `https://infra.example`，不要加末尾斜杠。设置 `MEDIA_DESKTOP_COOKIEBRIDGE_DIR` 为对应来源的 [CookieBridge 桌面构建](../../gitee/media_crawler/MediaCrawlerPro-CookieBridge/desktop/README.md)绝对路径，`MEDIA_DESKTOP_COOKIEBRIDGE_SHA256` 使用该可信构建发布的摘要。可用 `MEDIA_DESKTOP_CHROMIUM` 指定浏览器。首次验证请用独立的 `MEDIA_DESKTOP_DATA_DIR`。
+2. 运行 `make run`，检查右上角平台地址，点「登录 Infra」。在系统浏览器中登录并同意授权，3 分钟内返回桌面。桌面只保留本次会话，退出应用或令牌到期须重新登录。
+3. 新建直连浏览器 A，单独打开 CookieBridge 开关并保存。点「查看扩展」，在 Chromium 拼图菜单中打开 CookieBridge。核对两边配对码、浏览器名和 Infra 用户后，回桌面点「确认配对」。只检查个人连接，不授予采集权限。
+4. 关闭 A，再点「查看扩展」，同一用户及密钥应自动重连。点「解除绑定」停止后续自动连接。点「退出 Infra」撤销桌面和扩展会话，离线时在进程内重试。网站登录仍会保留，请关闭所有网站窗口，换号时新建配置。
+
+已运行的浏览器不会热加载扩展。登录后若没有连接提示，请关闭并重启该配置。摘要、权限或目标来源不符时不加载该插件。测试专用 CA 可通过 `CURL_CA_BUNDLE` 指定，系统浏览器和 Chromium 也需信任此测试服务。
+
+联调测试使用临时 HTTPS 回环服务、临时专用 OAuth 授权程序和测试 Chromium。确认这些环境均已就绪后才运行 `cargo test --locked -p media-desktop --bin media-desktop management::tests::infra_pair_reopen_unbind -- --ignored --exact`。测试自行建立临时资料，只打开扩展管理页。
 
 ## 在 Muse 用多张图生成视频
 

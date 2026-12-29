@@ -116,11 +116,21 @@ impl Chrome {
         proxy: Option<SocketAddr>,
         url: &str,
         profile: &Profile,
+        infra: Option<&crate::infra::Platform>,
+        service: &profile_service::ProfileService,
     ) -> io::Result<Self> {
         let source = env::var_os("MEDIA_DESKTOP_COOKIEBRIDGE_DIR")
             .map(std::path::PathBuf::from)
             .or_else(|| Some(env::current_exe().ok()?.parent()?.join("cookiebridge")));
-        Self::launch_with_source(dir, proxy, url, profile, source.as_deref())
+        Self::launch_with_source(
+            dir,
+            proxy,
+            url,
+            profile,
+            source.as_deref(),
+            infra,
+            Some(service),
+        )
     }
 
     pub(super) fn launch_with_source(
@@ -129,6 +139,8 @@ impl Chrome {
         url: &str,
         profile: &Profile,
         source: Option<&Path>,
+        infra: Option<&crate::infra::Platform>,
+        service: Option<&profile_service::ProfileService>,
     ) -> io::Result<Self> {
         let engine = Engine::select(dir)?;
         let bundle = profile.extensions.enabled().then(|| {
@@ -138,8 +150,12 @@ impl Chrome {
                 profile.extensions,
                 engine.chromium,
                 source,
+                infra.map(|i| (i, profile)),
             )
         });
+        if let Some(infra) = infra {
+            infra.check_owner(dir, false)?;
+        }
         let extension = if bundle.is_some() {
             ExtensionState::Pending
         } else {
@@ -185,6 +201,15 @@ impl Chrome {
                 cmd.env_remove(key);
             }
         }
+        // Registration may have waited for HTTPS after the driver's first
+        // revision check. Dropping an obsolete bundle also closes its launch.
+        if let Some(service) = service
+            && !service
+                .get(&profile.profile_id)
+                .is_ok_and(|current| current == *profile)
+        {
+            return Err(io::Error::other("browser launch superseded"));
+        }
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -221,7 +246,12 @@ impl Chrome {
                 let _ = self.call("Browser.close", json!({}), None, Duration::from_secs(1));
             }
         }
-        matches!(self.child.try_wait(), Ok(Some(_)))
+        let exited = matches!(self.child.try_wait(), Ok(Some(_)));
+        if exited {
+            // End the platform launch even if a lingering profile lock delays release.
+            self.bundle.take();
+        }
+        exited
     }
     pub fn extension_state(&self) -> ExtensionState {
         self.extension
@@ -236,7 +266,7 @@ impl Chrome {
             )
             .is_some_and(|v| v["product"].is_string())
             && !self.exited();
-        if ready && let Some(bundle) = self.bundle.take() {
+        if ready && let Some(mut bundle) = self.bundle.take() {
             self.extension = bundle.verify(self);
             self.bundle = Some(bundle);
         }

@@ -46,7 +46,7 @@ fn chromium_profile_modes() -> crate::AppResult {
     let a = tempfile::tempdir()?;
     let b = tempfile::tempdir()?;
     let source = bridge::fixture()?;
-    let bridge_id = bridge::prepare(a.path(), Some(source.path()))?.id;
+    let bridge_id = bridge::prepare(a.path(), Some(source.path()), None)?.id;
     let popup_url = format!("chrome-extension://{bridge_id}/popup.html");
     let panel_url = format!("chrome-extension://{ID}/panel.html");
     for (dir, side_panel, cookie_bridge, seed, marker) in [
@@ -75,6 +75,8 @@ fn chromium_profile_modes() -> crate::AppResult {
             "about:blank",
             &profile,
             Some(source.path()),
+            None,
+            None,
         )?;
         let ready = chrome.ready();
         let state = chrome.extension_state();

@@ -9,6 +9,7 @@ use profile_service::ProfileService;
 use std::{io, path::PathBuf, sync::Arc};
 
 pub struct Management {
+    infra: Option<crate::infra::Runtime>,
     server: ManagementServer,
     pub accounts: account_client::Client,
     stop: tokio::sync::oneshot::Sender<()>,
@@ -17,10 +18,19 @@ pub struct Management {
 }
 
 impl Management {
+    pub fn infra_client(&self) -> Option<infra_view::Client> {
+        self.infra
+            .as_ref()
+            .map(|i| Arc::new(i.platform.controller.clone()) as infra_view::Client)
+    }
+
     pub async fn shutdown(self) -> Result<(), AppError> {
         let stopped = self.server.shutdown().await;
         let _ = self.stop.send(());
         self.watcher.await?;
+        if let Some(infra) = self.infra {
+            tokio::task::spawn_blocking(move || infra.stop()).await?;
+        }
         stopped?;
         Ok(())
     }
@@ -30,7 +40,7 @@ impl Management {
 mod tests;
 
 pub async fn start(root: PathBuf) -> Result<Management, AppError> {
-    let (service, driver, accounts) =
+    let (service, driver, accounts, infra) =
         tokio::task::spawn_blocking(move || -> Result<_, AppError> {
             let db = config::prepare(&root)?;
             let repository = SqliteProfiles::open(&db)?;
@@ -39,12 +49,15 @@ pub async fn start(root: PathBuf) -> Result<Management, AppError> {
                 Arc::new(repository),
                 nodes.clone(),
             ));
-            let driver = Arc::new(Browsers::new(root, nodes, service.clone()));
+            let infra = crate::infra::Runtime::start(&root)?;
+            let mut browsers = Browsers::new(root, nodes, service.clone());
+            browsers.infra = infra.as_ref().map(|i| i.platform.clone());
+            let driver = Arc::new(browsers);
             let accounts = Arc::new(Verification::new(
                 Arc::new(SqliteAccounts::open(&db)?),
                 driver.clone(),
             ));
-            Ok((service, driver, accounts))
+            Ok((service, driver, accounts, infra))
         })
         .await??;
 
@@ -80,6 +93,7 @@ pub async fn start(root: PathBuf) -> Result<Management, AppError> {
         }
     });
     Ok(Management {
+        infra,
         server,
         client,
         accounts,

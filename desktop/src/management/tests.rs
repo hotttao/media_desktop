@@ -83,3 +83,122 @@ async fn controller_and_browser_share_one_hot_catalog() -> Result<(), AppError> 
     app.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires a temporary loopback HTTPS instance, OAuth opener and trusted test Chromium"]
+async fn infra_pair_reopen_unbind() -> Result<(), AppError> {
+    use infra_view::{Action, Link};
+    use profile_client::{Extensions, Phase};
+    use tokio::time::{Duration, sleep, timeout};
+    let origin = std::env::var("DESKTOP_INFRA_ORIGIN")?;
+    assert!(origin.starts_with("https://127.0.0.1:"));
+    let temp = tempfile::tempdir()?;
+    let app = start(temp.path().join("desktop")).await?;
+    let ui = app.infra_client().ok_or("Infra disabled")?;
+    let client = &app.client;
+    let id = new_id();
+    let wait = |test: fn(&infra_view::Snapshot) -> bool| {
+        let ui = ui.clone();
+        async move {
+            timeout(Duration::from_secs(30), async {
+                loop {
+                    let snapshot = ui.snapshot();
+                    if test(&snapshot) {
+                        return snapshot;
+                    }
+                    sleep(Duration::from_millis(160)).await;
+                }
+            })
+            .await
+        }
+    };
+    let result = async {
+        ui.dispatch(Action::Login);
+        wait(|s| s.username.is_some())
+            .await
+            .map_err(|_| "desktop login timed out")?;
+        client
+            .create_with_extensions(
+                &id,
+                "A",
+                Proxy::Direct,
+                Extensions {
+                    side_panel: false,
+                    cookie_bridge: true,
+                },
+            )
+            .await?;
+        for first in [true, false] {
+            let p = client.get(&id).await?;
+            client.open(&id, p.revision, "", "extensions").await?;
+            if first {
+                let pending = wait(|s| {
+                    s.connections
+                        .values()
+                        .any(|c| matches!(c.link, Link::Pending { .. }))
+                })
+                .await
+                .map_err(|_| "extension did not request pairing")?;
+                ui.dispatch(Action::Approve(
+                    id.clone(),
+                    pending.connections[&id].clone(),
+                ));
+            }
+            let connected = wait(|s| s.connections.values().any(|c| c.link == Link::Connected))
+                .await
+                .map_err(|_| "extension did not connect")?;
+            let p = client.get(&id).await?;
+            assert_eq!(p.phase, Phase::Running);
+            assert_eq!(p.extension_state, profile_client::ExtensionState::Ready);
+            client
+                .open(
+                    &id,
+                    p.revision,
+                    p.session_id.as_deref().ok_or("missing session")?,
+                    "extensions",
+                )
+                .await?;
+            assert_eq!(ui.snapshot().connections[&id], connected.connections[&id]);
+            if !first {
+                ui.dispatch(Action::Unbind(
+                    id.clone(),
+                    connected.connections[&id].clone(),
+                ));
+                wait(|s| {
+                    s.connections.values().any(
+                        |c| matches!(c.link,Link::Offline(msg) if msg.starts_with("已解除绑定")),
+                    )
+                })
+                .await
+                .map_err(|_| "unbind failed")?;
+            }
+            client
+                .stop(
+                    &id,
+                    p.revision,
+                    p.session_id.as_deref().ok_or("missing session")?,
+                )
+                .await?;
+            timeout(Duration::from_secs(12), async {
+                loop {
+                    if client.get(&id).await?.phase == Phase::Stopped {
+                        return Ok::<_, AppError>(());
+                    }
+                    sleep(Duration::from_millis(150)).await;
+                }
+            })
+            .await??;
+            wait(|s| s.connections.is_empty()).await?;
+        }
+        ui.dispatch(Action::Logout);
+        wait(|s| {
+            s.username.is_none() && s.notice.is_some_and(|msg| msg.starts_with("已退出 Infra"))
+        })
+        .await
+        .map_err(|_| "logout failed")?;
+        Ok::<_, AppError>(())
+    }
+    .await;
+    app.shutdown().await?;
+    result
+}

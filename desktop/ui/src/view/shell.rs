@@ -19,7 +19,9 @@ impl App {
         if has_list && !self.workspace.collapsed {
             panes = panes.push(self.sidebar()).push(rule());
         }
-        let content = column![self.toolbar(has_list), line(), self.body()]
+        let content = column![self.toolbar(has_list), line()]
+            .extend(self.infra_banner())
+            .push(self.body())
             .width(Fill)
             .height(Fill);
         let window = container(panes.push(content))
@@ -326,6 +328,9 @@ impl App {
                     .size(15),
             )
             .push(space::horizontal());
+        if self.infra.is_some() {
+            bar = bar.push(self.infra_controls());
+        }
         if has_list {
             bar = bar.push(tool(
                 Glyph::Refresh,
