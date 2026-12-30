@@ -42,9 +42,9 @@ impl App {
         ]
         .spacing(10)
         .align_y(Center);
-        let mut body = column![header].spacing(13);
+        let mut intro = column![header].spacing(13);
         if !e.dirty && !complete && (assigned || e.draft.is_none()) {
-            body = body.push(
+            intro = intro.push(
                 row![
                     text(if assigned {
                         "Workflow 任务 · 内容已锁定"
@@ -69,10 +69,12 @@ impl App {
             )
         }
         if e.busy {
-            body = body.push(text("正在处理…").size(14).color(ACCENT))
+            intro = intro.push(text("正在处理…").size(14).color(ACCENT))
         } else if !e.notice.is_empty() {
-            body = body.push(text(e.notice).size(14).color(INK))
+            intro = intro.push(text(e.notice).size(14).color(INK))
         }
+        // Keep the editor at a stable child index when the first edit hides the claim row.
+        let mut body = column![intro].spacing(13);
         body = body.push(
             row![
                 text("提示词").font(BOLD).size(15),

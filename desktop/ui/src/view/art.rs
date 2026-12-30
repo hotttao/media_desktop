@@ -30,6 +30,7 @@ pub(super) enum Glyph {
     Monitor,
     Filter,
     Arrow,
+    Back,
 }
 
 pub(super) fn glyph<M: 'static>(kind: Glyph, size: u32, color: Color) -> Element<'static, M> {
@@ -78,6 +79,7 @@ pub(super) fn glyph<M: 'static>(kind: Glyph, size: u32, color: Color) -> Element
         Monitor => "M5 4h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM12 18v3M8 21h8",
         Filter => "M3 5h18M6 12h12M10 19h4",
         Arrow => "M4 12h16m-6-6 6 6-6 6",
+        Back => "M20 12H4m6-6-6 6 6 6",
     };
     let markup = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="{path}"/></svg>"#

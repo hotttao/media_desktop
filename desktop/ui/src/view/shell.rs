@@ -324,14 +324,30 @@ impl App {
                 Some(Message::Navigate(Page::Browser)),
             ));
         }
-        bar = bar
-            .push(
+        let images = self.workspace.page == Page::Images;
+        if images {
+            let back = row![
+                glyph(Glyph::Back, 17, ACCENT),
+                text("返回").size(14).font(MEDIUM).color(ACCENT)
+            ]
+            .spacing(5)
+            .align_y(Center);
+            bar = bar.push(
+                button(back)
+                    .padding([7, 10])
+                    .style(soft(MINT, 8.))
+                    .on_press(Message::Navigate(self.workspace.images_origin)),
+            );
+        }
+        if !images || !self.workspace.compact {
+            bar = bar.push(
                 text(self.workspace.page.title())
                     .font(MEDIUM)
                     .color(INK)
                     .size(15),
-            )
-            .push(space::horizontal());
+            );
+        }
+        bar = bar.push(space::horizontal());
         if self.infra.is_some() {
             bar = bar.push(self.infra_controls());
         }

@@ -272,6 +272,9 @@ impl App {
                 }
             }
             Message::Navigate(page) => {
+                if page == Page::Images && self.workspace.page != Page::Images {
+                    self.workspace.images_origin = self.workspace.page;
+                }
                 self.workspace.page = page;
                 self.profiles.notice = None;
                 self.workspace.info = false;
@@ -434,6 +437,30 @@ mod tests {
         app.profiles.items[0].phase = Phase::Running;
         let _ = app.update(Message::ChooseProxy(id, proxy));
         assert!(app.profiles.form.is_none());
+    }
+
+    #[test]
+    fn leaving_images_restores_the_entry_page_and_keeps_the_editor() {
+        let (mut app, _) = App::start(0, None, Vec::new(), None);
+        let id = profile_client::new_id();
+        app.workspace.select(id.clone());
+        app.workspace.query = "创作".into();
+        let editor = app.images.editors.entry(id.clone()).or_default();
+        editor.prompt = iced::widget::text_editor::Content::with_text("未保存的提示词");
+        editor.dirty = true;
+
+        for origin in [Page::Browser, Page::Accounts, Page::Network] {
+            let _ = app.update(Message::Navigate(origin));
+            let _ = app.update(Message::Navigate(Page::Images));
+            let _ = app.update(Message::Navigate(Page::Images));
+            let _ = app.update(Message::Navigate(app.workspace.images_origin));
+            assert_eq!(app.workspace.page, origin);
+            assert_eq!(app.workspace.selected.as_ref(), Some(&id));
+            assert_eq!(app.workspace.query, "创作");
+            let editor = &app.images.editors[&id];
+            assert_eq!(editor.prompt.text(), "未保存的提示词");
+            assert!(editor.dirty);
+        }
     }
 
     #[test]

@@ -27,6 +27,7 @@ impl Page {
 #[derive(Default)]
 pub(super) struct Workspace {
     pub page: Page,
+    pub images_origin: Page,
     pub selected: Option<String>,
     pub query: String,
     pub node_query: String,
