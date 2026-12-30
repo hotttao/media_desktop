@@ -158,8 +158,26 @@ fn checksum(dir: &Path) -> io::Result<String> {
         .collect())
 }
 
-// Chrome host match patterns omit ports. Require exactly one connect-src
-// directive limiting worker requests to this gateway or its bridge subtree.
+// Permit one exact same-gateway SaaS route. Raw path segments exclude
+// wildcard, query, fragment, dot, encoded and trailing-slash aliases.
+fn local_service_source(source: &str) -> bool {
+    let Some((service, path)) = source
+        .strip_prefix(LOCAL_GATEWAY)
+        .and_then(|s| s.strip_prefix("/_saas/"))
+        .and_then(|s| s.split_once('/'))
+    else {
+        return false;
+    };
+    [service, path].iter().all(|part| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_'))
+    })
+}
+
+// Chrome host match patterns omit ports. Keep both legacy forms and allow
+// the bridge subtree to be paired with a single, fixed service endpoint.
 fn local_csp(manifest: &Value) -> bool {
     let Some(csp) = manifest["content_security_policy"]["extension_pages"].as_str() else {
         return false;
@@ -176,12 +194,17 @@ fn local_csp(manifest: &Value) -> bool {
     let Some(mut sources) = rules.next() else {
         return false;
     };
-    rules.next().is_none()
-        && sources.next() == Some("'self'")
-        && sources.next().is_some_and(|s| {
-            s == LOCAL_GATEWAY || s.strip_suffix("/api/bridge/") == Some(LOCAL_GATEWAY)
-        })
-        && sources.next().is_none()
+    if rules.next().is_some() || sources.next() != Some("'self'") {
+        return false;
+    }
+    match (sources.next(), sources.next(), sources.next()) {
+        (Some(LOCAL_GATEWAY), None, None) => true,
+        (Some(bridge), service, None) => {
+            bridge.strip_suffix("/api/bridge/") == Some(LOCAL_GATEWAY)
+                && service.is_none_or(local_service_source)
+        }
+        _ => false,
+    }
 }
 
 fn pin(dir: &Path, manifest: &Value, origin: &str, expected: &str) -> io::Result<()> {
@@ -391,6 +414,26 @@ fn local_http_requires_exact_desktop_origin_permissions_and_csp() -> crate::AppR
         manifest["content_security_policy"] =
             json!({"extension_pages":format!("default-src 'none'; connect-src 'self' {origin}")});
         pin(dir, &manifest, LOCAL_GATEWAY, &expected)?;
+    }
+    let bridge = format!("connect-src 'self' {LOCAL_GATEWAY}/api/bridge/");
+    let service = format!("{LOCAL_GATEWAY}/_saas/sample-service/catalog");
+    manifest["content_security_policy"] = json!({"extension_pages":format!("{bridge} {service}")});
+    pin(dir, &manifest, LOCAL_GATEWAY, &expected)?;
+    for extra in [
+        "http://127.0.0.1:18001/_saas/example/read",
+        "http://127.0.0.1:18000/_saas/example/",
+        "http://127.0.0.1:18000/_saas//read",
+        "http://127.0.0.1:18000/_saas/example/*",
+        "http://127.0.0.1:18000/_saas/../read",
+        "http://127.0.0.1:18000/_saas/example/%72ead",
+        "http://127.0.0.1:18000/_saas/example/read?x",
+        "http://127.0.0.1:18000/_saas/example/read#x",
+        "http://127.0.0.1:18000/_saas/example/read/extra",
+        &format!("{service} {service}"),
+    ] {
+        let bad =
+            json!({"content_security_policy":{"extension_pages":format!("{bridge} {extra}")}});
+        assert!(!local_csp(&bad), "{extra}");
     }
     for csp in [
         "connect-src 'self' http://127.0.0.1:18001",
