@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 #[derive(Clone, Copy)]
 pub(super) enum Glyph {
     Browser,
+    Picture,
     Users,
     Globe,
     Help,
@@ -34,6 +35,9 @@ pub(super) enum Glyph {
 pub(super) fn glyph<M: 'static>(kind: Glyph, size: u32, color: Color) -> Element<'static, M> {
     use Glyph::*;
     let path = match kind {
+        Picture => {
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 17l6-6 4 4 3-3 5 5M14 8a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 0 0-2.4 0Z"
+        }
         Browser => "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 9h18M6.3 6.6h.2m2.6 0h.2",
         Users => {
             "M15 20v-1.5c0-3.1-2.2-4.7-6.5-4.7S2 15.4 2 18.5V20M12.2 7.3a3.7 3.7 0 1 1-7.4 0 3.7 3.7 0 1 1 7.4 0ZM16 4a3.7 3.7 0 0 1 0 7.1M17.8 14c2.8.6 4.2 2 4.2 4.5V20"

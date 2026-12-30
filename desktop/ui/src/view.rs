@@ -2,6 +2,7 @@ mod accounts;
 mod art;
 mod detail;
 mod extensions;
+mod images;
 mod infra;
 mod shell;
 mod shortcuts;

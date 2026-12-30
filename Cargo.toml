@@ -21,6 +21,10 @@ members = [
     "desktop/biz/dal/repo/site_account",
     "desktop/biz/shared/client/site_account",
     "internal/volo_gen",
+    "desktop/biz/domain/image_draft",
+    "desktop/biz/dal/repo/image_draft",
+    "desktop/biz/shared/images",
+    "desktop/biz/workflow/chatgpt_image",
     "harness",
 ]
 default-members = ["desktop"]
@@ -56,6 +60,10 @@ account-domain = { path = "desktop/biz/domain/site_account" }
 account-service = { path = "desktop/biz/service/site_account" }
 account-repo = { path = "desktop/biz/dal/repo/site_account" }
 account-client = { path = "desktop/biz/shared/client/site_account" }
+image-draft = { path = "desktop/biz/domain/image_draft" }
+image-repo = { path = "desktop/biz/dal/repo/image_draft" }
+image-view = { path = "desktop/biz/shared/images" }
+image-workflow = { path = "desktop/biz/workflow/chatgpt_image" }
 rusqlite = { version = "0.38", features = ["bundled"] }
 getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }

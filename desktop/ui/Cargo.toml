@@ -8,6 +8,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+image-view.workspace = true
 iced.workspace = true
 health-client.workspace = true
 profile-client.workspace = true

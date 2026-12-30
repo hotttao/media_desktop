@@ -58,6 +58,34 @@
 
 联调测试使用临时 HTTPS 回环服务、临时专用 OAuth 授权程序和测试 Chromium。确认这些环境均已就绪后才运行 `cargo test --locked -p media-desktop --bin media-desktop management::tests::infra_pair_reopen_unbind -- --ignored --exact`。测试自行建立临时资料，只打开扩展管理页。
 
+## 用指定的浏览器在 ChatGPT 生图
+
+1. 选中要使用的浏览器，进入「ChatGPT 生图」。本机创作时输入提示词，可添加 0 至 4 张有序的 PNG、JPEG 或 GIF，每张最多 16 MiB、1200 万像素。点「保存草稿」。从 App 接单时点「领取任务」，核对已锁定的提示词和参考图。
+2. 点「确认并打开」，在指定浏览器新开的页面核对站点与账号。本人将提示词和参考图交给网页，自行发送并保存图片。工作台不会向网站自动提交、抓取结果或切到其他浏览器。目标关闭、重启或换号后先核对原操作，避免重复生成。
+3. 在工作台选择保存的文件，检查预览后点「确认选图」。本机草稿到此完成。远端任务再点「交付结果」，返回 Media App 查看资源。Workflow 的参考图和交付图只支持 PNG、JPEG，每张最多 1 MiB、1200 万像素。回执只证明本人选图，不能证明网站、账号或模型来源。
+
+### 从 Media App 领取交互式任务
+
+本机创作无需这一步。接单前按 [Workflow 设备说明](../media_workflow/workflow/biz/workflow/runtime/README.md) 和 [App 授权说明](../media_app/deploy/0001_platform/README.md) 为同一托管用户发布 `chatgpt.image`，由一台设备独占 `pull:chatgpt`。令牌只给该主体和队列的 Worker。工作台登录 Infra 和浏览器登录网站均不能代替设备凭据。
+
+在浏览器资料右上角「…」复制完整的 32 位浏览器 ID。退出工作台，使用同一桌面用户和数据目录，在 Bash 中执行下列命令。示例使用本机 Workflow 的回环地址，按部署端口调整。把工作目录留给这一组浏览器、队列和凭据独占。
+
+```bash
+(
+  export MEDIA_CATALOG_URL=http://127.0.0.1:18093/mcp
+  export MEDIA_CATALOG_DEVICE=chatgpt
+  export MEDIA_CATALOG_STATE_DIR="$HOME/.local/state/media-desktop/chatgpt-worker"
+  install -d -m 700 "$MEDIA_CATALOG_STATE_DIR"
+  read -r -p '浏览器 ID ' MEDIA_CHATGPT_PROFILE
+  read -rs -p '设备令牌 ' CATALOG_WORKER_TOKEN
+  printf '\n'
+  export MEDIA_CHATGPT_PROFILE CATALOG_WORKER_TOKEN
+  make run
+)
+```
+
+需要限定任务时在启动前设置 `MEDIA_CATALOG_JOB_ID` 为完整任务 UUID。设备只在主动领取后续租，每 20 秒续租一次。30 分钟后尝试暂停。失租或断线时保留原目录和已选图片，核对任务状态后用「恢复接单」继续原操作。已取消的任务不能再交付。详见[本机交接与恢复](docs/ddd/desktop/workflow/0005-chatgpt-image/chatgpt-image.md)。
+
 ## 在 Muse 用多张图生成视频
 
 1. 升级后保存网页内容，退出旧工作台，再运行 `make run`。选中原来登录 Muse 的受管 Chromium，打开侧边栏开关，点击「打开 Muse」。保持已选的 Clash 节点和系统 Clash 正常运行。

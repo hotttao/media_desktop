@@ -1,0 +1,13 @@
+[package]
+name = "image-workflow"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+image-draft.workspace = true
+image-view.workspace = true
+uuid.workspace = true

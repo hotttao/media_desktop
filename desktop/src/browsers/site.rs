@@ -14,6 +14,12 @@ pub(super) struct Site {
 impl Site {
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
+            "chatgpt" => Some(Self {
+                key: "chatgpt",
+                host: "chatgpt.com",
+                origin: "https://chatgpt.com",
+                home: "https://chatgpt.com/",
+            }),
             "doubao" => Some(Self {
                 key: "doubao",
                 host: "www.doubao.com",

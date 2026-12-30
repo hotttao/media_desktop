@@ -7,6 +7,8 @@
 - [Muse 多图创作](workflow/0004-muse-video/muse-video.md)
 - [本机站点操作、派发与交付恢复](workflow/0003-site-execution/site-execution.md)
 
+- [生图草稿](domain/0003-image-draft/image-draft.md) · [网页生图与选图](workflow/0005-chatgpt-image/chatgpt-image.md)（设计目标）
+
 ## 对象归属
 
 | 业务问题 | 本机对象 | 事实与限制 |
@@ -16,6 +18,7 @@
 | 目录现在能否复用 | 浏览器运行实例 BrowserSession | 一次占用及其启动、停止、待核实情况。由所属配置决定能否再启动 |
 | 用户打算使用哪个账号 | 站点账号绑定 SiteAccount | 在一套配置中对一个站点只认一个预期身份。不同网站可以分别绑定 |
 | 当前页面是不是该账号 | 账号核验结果 AccountObservation | 记录哪次运行、何时、是否匹配。账号真实状态由网站判断，过往观察不能授权新操作 |
+| 本次要创作什么、本人选了哪张图 | 生图草稿 ImageDraft、有序参考图 ImageReference、选图凭据 ImageSelection | 本人的交接目标、输入内容和唯一文件选择。不能据此证明网站使用了指定素材或平台已收件 |
 | 哪项操作可以接单 | 站点操作 SiteAction、操作就绪性 ActionReadiness | 适配器声明支持范围。结合账号、当前占用、具体操作与可观察权益派生，只向执行端报告必要信息 |
 
 本机执行角色沿用 [WorkerInstance、ProviderInvocation、PendingResult](../../../../media_workflow/docs/ddd/worker/domain/0001-invocation/invocation.md)。本机可以拒绝无法安全执行的任务。只有 [workflow](../../../../media_workflow/docs/ddd/workflow/BOUNDARY.md) 能授权 WorkerBinding、派发 Job、确认 Dispatch、验收 Artifact 并发布可读 Resource。配置管理不会向平台写入任何业务表。

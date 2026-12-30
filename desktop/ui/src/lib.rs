@@ -1,5 +1,6 @@
 //! The window owns presentation state. The clients own their transport and timeouts.
 mod accounts;
+mod images;
 mod profiles;
 mod view;
 mod workspace;
@@ -16,6 +17,7 @@ pub fn run(
     management: Option<Client>,
     accounts: Option<account_client::Client>,
     infra: Option<infra_view::Client>,
+    image_tasks: Option<image_view::Client>,
 ) -> iced::Result {
     let title = if infra.is_some() {
         "Media Desktop · Infra"
@@ -30,6 +32,7 @@ pub fn run(
                 Vec::new(),
                 accounts.clone(),
             );
+            app.images.client = image_tasks.clone();
             if let Some(client) = infra.clone() {
                 app.platform = client.snapshot();
                 app.infra = Some(client);
@@ -63,6 +66,7 @@ const FONT: Font = Font::with_name(if cfg!(target_os = "windows") {
 struct App {
     infra: Option<infra_view::Client>,
     platform: infra_view::Snapshot,
+    images: images::Images,
     port: u16,
     status: Status,
     management: Option<Client>,
@@ -81,6 +85,7 @@ enum Status {
 enum Message {
     Infra(infra_view::Action),
     PollInfra,
+    Image(images::Action),
     Navigate(Page),
     Select(String),
     Search(String),
@@ -109,6 +114,7 @@ impl App {
         let mut app = Self {
             infra: None,
             platform: Default::default(),
+            images: Default::default(),
             port,
             status: Status::Checking,
             management,
@@ -148,6 +154,9 @@ impl App {
             nodes,
             window::resize_events().map(|(_, s)| Message::Resize(s.width)),
             iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Window(window::Event::FileDropped(path)) => {
+                    Some(Message::Image(images::Action::Drop(path)))
+                }
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key: Key::Named(Named::Escape),
                     repeat: false,
@@ -183,7 +192,33 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.apply(message);
+        if self.workspace.page == Page::Images
+            && let Some(id) = self.workspace.selected.clone()
+        {
+            return Task::batch([task, self.images.ensure(id)]);
+        }
+        task
+    }
+
+    fn apply(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Image(event) => {
+                let profile = if self.workspace.page == Page::Images
+                    && self.profiles.form.is_none()
+                    && !self.workspace.info
+                {
+                    self.workspace.selected.as_deref()
+                } else {
+                    None
+                };
+                let opened = matches!(event, images::Action::Done(_, _, true, _));
+                let task = self.images.handle(profile, event);
+                if opened {
+                    return Task::batch([task, self.apply(Message::Profiles(Action::Reload))]);
+                }
+                return task;
+            }
             Message::PollInfra => {
                 if let Some(client) = &self.infra {
                     self.platform = client.snapshot();

@@ -8,6 +8,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+image-repo.workspace = true
+image-view.workspace = true
+image-workflow.workspace = true
 health-handler.workspace = true
 health-client.workspace = true
 tokio.workspace = true

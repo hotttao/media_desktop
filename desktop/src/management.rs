@@ -15,6 +15,7 @@ pub struct Management {
     stop: tokio::sync::oneshot::Sender<()>,
     watcher: tokio::task::JoinHandle<()>,
     pub client: Client,
+    pub images: Option<image_view::Client>,
 }
 
 impl Management {
@@ -40,6 +41,7 @@ impl Management {
 mod tests;
 
 pub async fn start(root: PathBuf) -> Result<Management, AppError> {
+    let images_root = root.clone();
     let (service, driver, accounts, infra) =
         tokio::task::spawn_blocking(move || -> Result<_, AppError> {
             let db = config::prepare(&root)?;
@@ -65,7 +67,8 @@ pub async fn start(root: PathBuf) -> Result<Management, AppError> {
     getrandom::fill(&mut bytes)
         .map_err(|_| io::Error::other("cannot create a management session"))?;
     let secret: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let lifecycle = Arc::new(Lifecycle::new(service.clone(), driver));
+    let lifecycle = Arc::new(Lifecycle::new(service.clone(), driver.clone()));
+    let images = crate::images::client(images_root, driver, lifecycle.clone()).ok();
     let server =
         ManagementServer::start_full(service, secret.clone(), lifecycle.clone(), accounts).await?;
     let accounts = account_client::Client::new(server.port(), secret.clone());
@@ -93,6 +96,7 @@ pub async fn start(root: PathBuf) -> Result<Management, AppError> {
         }
     });
     Ok(Management {
+        images,
         infra,
         server,
         client,

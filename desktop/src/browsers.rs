@@ -2,6 +2,7 @@
 mod claim;
 mod engine;
 mod extension;
+pub(crate) mod images;
 pub(crate) mod muse;
 mod pipe;
 mod proxy;
@@ -191,7 +192,11 @@ impl BrowserDriver for Browsers {
         match Chrome::launch(
             &session.claim.dir,
             proxy,
-            site.url(),
+            if key == "chatgpt" {
+                "about:blank"
+            } else {
+                site.url()
+            },
             p,
             self.infra.as_deref(),
             &self.service,

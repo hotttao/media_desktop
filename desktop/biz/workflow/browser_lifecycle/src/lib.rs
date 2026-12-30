@@ -147,7 +147,13 @@ impl Lifecycle {
     }
 
     pub fn start(&self, id: &str, expected: i64, site: &str) -> Result<Profile, Error> {
-        let site = validate_site(site)?;
+        // Image handoffs start with a blank page. Only the in-process image adapter
+        // may create and bind the dedicated target on the owned browser pipe.
+        let site = if site == "chatgpt" {
+            "chatgpt"
+        } else {
+            validate_site(site)?
+        };
         let mut workers = self.admit()?;
         let context = &self.context;
         let mut proposed = context.service.get(id)?;

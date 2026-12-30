@@ -204,6 +204,7 @@ impl App {
         }
         all = all.push(Space::new().height(if compact { 20 } else { 32 }));
         let extra = match self.workspace.page {
+            Page::Images => self.images_page(p),
             Page::Accounts => self.accounts_page(p),
             Page::Network => self.network(Some(p)),
             _ => self.overview(p),
@@ -395,6 +396,13 @@ impl App {
                     "站点账号",
                     count,
                     Some(Message::Navigate(Page::Accounts))
+                ),
+                line(),
+                setting(
+                    Glyph::Picture,
+                    "ChatGPT 生图",
+                    "本机创作与接单".into(),
+                    Some(Message::Navigate(Page::Images))
                 ),
                 line(),
                 self.extension_settings(p)

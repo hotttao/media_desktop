@@ -14,7 +14,10 @@ fn rule() -> Ui<'static> {
 impl App {
     pub(crate) fn view(&self) -> Ui<'_> {
         let page = self.workspace.page;
-        let has_list = matches!(page, Page::Browser | Page::Accounts | Page::Network);
+        let has_list = matches!(
+            page,
+            Page::Browser | Page::Accounts | Page::Network | Page::Images
+        );
         let mut panes = row![self.rail()];
         if has_list && !self.workspace.collapsed {
             panes = panes.push(self.sidebar()).push(rule());
@@ -75,6 +78,7 @@ impl App {
             container(logo(35)).height(BAR).center_y(BAR),
             Space::new().height(5),
             nav(Glyph::Browser, Page::Browser),
+            nav(Glyph::Picture, Page::Images),
             nav(Glyph::Users, Page::Accounts),
             nav(Glyph::Globe, Page::Network),
             space::vertical(),

@@ -33,6 +33,10 @@ flowchart LR
 - [沿用 local_pull](../../../media_workflow/docs/ddd/worker/BOUNDARY.md)。本机主动连接工作流。平台保存目标引用，无需读取浏览器目录。桌面窗口、RPC 与辅助进程均属于运行组件，不新增远端控制服务。
 - [豆包实测](../../../media_infra/docs/spec/0013_desktop-browser-worker.md#doubao-results)中下载到可播放文件仍未通过首帧验收。保留人工使用与核验能力，未验证的能力不申报自动就绪。
 
+## 网页生图设计
+
+[网页生图与选图](desktop/workflow/0005-chatgpt-image/chatgpt-image.md)由本机持有[生图草稿](desktop/domain/0003-image-draft/image-draft.md)。ChatGPT 是外部站点。本人确认哪份内容交给哪个窗口和选择哪个文件。跨服务时沿用执行端的调用与回执，[Workflow 决定结果归属](../../../media_infra/docs/ddd/workflow/0004-desktop-image/desktop-image.md)。[方案调研](../../../media_infra/docs/spec/0025_chatgpt-image-use.md)区分了实例隔离、账号核验和适用授权。个人版默认由本人操作，自动执行未启用。
+
 ## 待验证
 
 1. 每个站点能否稳定识别账号、操作受理凭据、免费条件及合格产物，站点是否允许相应自动化。Muse 尚未实测。

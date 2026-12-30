@@ -1,4 +1,5 @@
 //! Loopback Catalog clients. Site execution uses its own opt-in queue and journal.
+pub(crate) mod images;
 mod journal;
 pub(crate) mod muse;
 #[cfg(test)]

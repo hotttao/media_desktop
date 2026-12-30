@@ -5,6 +5,7 @@ use profile_client::{Phase, Profile};
 pub(super) enum Page {
     #[default]
     Browser,
+    Images,
     Accounts,
     Network,
     Help,
@@ -14,6 +15,7 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Self::Browser => "浏览器管理",
+            Self::Images => "ChatGPT 生图",
             Self::Accounts => "站点账号",
             Self::Network => "网络代理",
             Self::Help => "使用帮助",
